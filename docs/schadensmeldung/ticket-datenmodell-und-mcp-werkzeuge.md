@@ -2,7 +2,7 @@
 
 Entwurf für das Backoffice der Schadensmeldung. Das Schema steht in [`schema.sql`](schema.sql) und ist die Quelle für Spalten und Typen; dieses Dokument erklärt den Aufbau, die Regeln und die Werkzeuge, mit denen Agenten arbeiten.
 
-Stand: Das Schema lädt fehlerfrei in Postgres 16 und die Regeln unten sind dort getestet. Der MCP-Server ist gebaut ([`mcp/schaden-tickets-mcp-server`](../../mcp/schaden-tickets-mcp-server/README.md)) und besteht seinen Selbsttest gegen eine lokale Datenbank. Die Zugriffsregeln (Row Level Security) sind nicht getestet, der Versanddienst existiert noch nicht, und in Supabase ist nichts angelegt.
+Stand: Das Schema lädt fehlerfrei in Postgres 16 und die Regeln unten sind dort getestet. Der MCP-Server ist gebaut ([`mcp/schaden-tickets-mcp-server`](../../mcp/schaden-tickets-mcp-server/README.md)) und besteht seinen Selbsttest gegen eine lokale Datenbank. Das Schema ist im Supabase-Projekt `schadensmeldung` (Region Zürich) eingespielt; dort sind die Zugriffsregeln (Row Level Security) geprüft. Der Selbsttest des MCP-Servers ist gegen Supabase noch nicht gelaufen, und der Versanddienst existiert noch nicht.
 
 ## Grundsätze
 
@@ -154,7 +154,6 @@ Diese Aktionen gibt es nur in der Oberfläche für Mitarbeitende:
 
 ## Offen
 
-- Zugriffsregeln (Row Level Security) sind geschrieben, aber nicht getestet.
 - Löschen und Anonymisieren nach Datenschutzgesetz ist nicht entworfen.
 - Die für Agenten freigegebenen Nachrichtenvorlagen stehen pro Verwaltung in `agent_message_templates` (Standard: Eingangsbestätigung, Statusmeldung, Rückfrage); die Vorlagentexte selbst fehlen.
 - Der Versanddienst (SMS, WhatsApp, E-Mail, Pikett-Alarm) fehlt; der Server stellt Nachrichten nur in die Warteschlange.

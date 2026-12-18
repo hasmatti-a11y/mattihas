@@ -326,7 +326,7 @@ insert into ticket_status_transitions (from_status, to_status, agent_allowed) va
   ('done',              'triaged',           false),  -- Mangel nicht behoben
   ('closed',            'triaged',           false);  -- Wiedereröffnung
 
-create function ticket_before_insert() returns trigger language plpgsql as $$
+create function ticket_before_insert() returns trigger language plpgsql set search_path = public, pg_temp as $$
 declare seq integer;
 begin
   update organizations set ticket_seq = ticket_seq + 1 where id = new.org_id returning ticket_seq into seq;
@@ -339,7 +339,7 @@ create trigger tickets_number before insert on tickets
 
 -- Prüft Statuswechsel. Die Anwendung setzt vor jedem Schreiben:
 --   set local app.actor_type = 'agent' | 'staff' | 'system' | ...
-create function ticket_before_update() returns trigger language plpgsql as $$
+create function ticket_before_update() returns trigger language plpgsql set search_path = public, pg_temp as $$
 declare allowed boolean;
         actor   text := coalesce(current_setting('app.actor_type', true), 'system');
 begin
@@ -371,7 +371,7 @@ end $$;
 create trigger tickets_guard before update on tickets
   for each row execute function ticket_before_update();
 
-create function ticket_events_immutable() returns trigger language plpgsql as $$
+create function ticket_events_immutable() returns trigger language plpgsql set search_path = public, pg_temp as $$
 begin
   raise exception 'ticket_events ist nur zum Anhängen';
 end $$;
@@ -384,16 +384,29 @@ create trigger ticket_events_no_change before update or delete on ticket_events
 -- Der MCP-Server und die Mieter-/Handwerker-Endpunkte laufen serverseitig
 -- mit Service-Rolle und prüfen org_id bzw. Token selbst.
 -- ---------------------------------------------------------------------------
-create function current_org_ids() returns setof uuid language sql stable security definer as $$
+-- Die Hilfsfunktion liegt in einem eigenen Schema, damit sie nicht über die API aufrufbar ist.
+create schema if not exists app;
+create function app.current_org_ids() returns setof uuid language sql stable security definer
+  set search_path = public, pg_temp as $$
   select org_id from staff_users where auth_user_id = auth.uid() and active
 $$;
+revoke all on function app.current_org_ids() from public;
+do $$ begin
+  if exists (select 1 from pg_roles where rolname = 'authenticated') then
+    grant usage on schema app to authenticated;
+    grant execute on function app.current_org_ids() to authenticated;
+  end if;
+  if exists (select 1 from pg_roles where rolname = 'anon') then
+    revoke all on function app.current_org_ids() from anon;
+  end if;
+end $$;
 
 do $$
 declare t text;
 begin
   foreach t in array array['staff_users','properties','units','tenants','contractors','lifespan_reference','tickets','ticket_events'] loop
     execute format('alter table %I enable row level security', t);
-    execute format('create policy org_members on %I for all using (org_id in (select current_org_ids())) with check (org_id in (select current_org_ids()))', t);
+    execute format('create policy org_members on %I for all using (org_id in (select app.current_org_ids())) with check (org_id in (select app.current_org_ids()))', t);
   end loop;
   foreach t in array array['ticket_attachments','ticket_triage','ticket_messages','work_orders','appointment_slots','approvals'] loop
     execute format('alter table %I enable row level security', t);
@@ -402,7 +415,7 @@ begin
 end $$;
 
 alter table organizations enable row level security;
-create policy org_members on organizations for select using (id in (select current_org_ids()));
+create policy org_members on organizations for select using (id in (select app.current_org_ids()));
 
 alter table property_contractors enable row level security;
 create policy org_members on property_contractors for all

@@ -71,3 +71,7 @@ Der Test prüft unter anderem: Trennung der Organisationen, keine Kontaktdaten i
 - `reason` und `idempotency_key` sind Pflicht. Derselbe Schlüssel liefert das frühere Ergebnis, ohne etwas zu wiederholen.
 - Jeder gelungene Schreibzugriff erzeugt genau einen Eintrag in `ticket_events`.
 - Was die Datenbank verbietet (Statuswechsel, Zurückstufen eines Notfalls), kommt als lesbarer Fehler mit dem Hinweis auf den erlaubten Weg zurück.
+
+## Supabase
+
+Das Schema ist im Supabase-Projekt `schadensmeldung` (Region Zürich, `eu-central-2`) eingespielt. Dort sind die Zugriffsregeln pro Organisation geprüft: Eine angemeldete Person sieht und ändert nur die Daten ihrer Verwaltung, ohne Anmeldung ist nichts lesbar. Der Selbsttest dieses Servers ist gegen Supabase noch nicht gelaufen; dafür braucht es die Datenbank-Verbindung des Projekts als `DATABASE_URL`.
