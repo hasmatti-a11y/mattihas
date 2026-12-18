@@ -34,6 +34,7 @@ create table organizations (
   auto_dispatch_limit_chf    numeric(10,2) not null default 0,     -- bis hier darf ein Agent ohne Freigabe beauftragen; 0 = nie
   small_maintenance_hint_chf numeric(10,2) not null default 150,   -- Faustregel Kleinunterhalt, nur Hinweis
   emergency_phone            text,
+  agent_message_templates    text[] not null default '{intake_confirmation,status_update,clarifying_question}', -- Vorlagen, die ein Agent ohne Freigabe senden darf
   ticket_seq                 integer not null default 0,
   created_at                 timestamptz not null default now()
 );
@@ -201,6 +202,7 @@ create table ticket_messages (
   ticket_id     uuid not null references tickets(id) on delete cascade,
   direction     text not null check (direction in ('in', 'out', 'note')),
   party         actor_type not null,                               -- mit wem gesprochen wird
+  contractor_id uuid references contractors(id),                    -- gesetzt, wenn party = contractor
   channel       message_channel not null,
   language      text,
   body_original text not null,

@@ -2,7 +2,7 @@
 
 Entwurf für das Backoffice der Schadensmeldung. Das Schema steht in [`schema.sql`](schema.sql) und ist die Quelle für Spalten und Typen; dieses Dokument erklärt den Aufbau, die Regeln und die Werkzeuge, mit denen Agenten arbeiten.
 
-Stand: Entwurf. Das Schema lädt fehlerfrei in Postgres 16 und die Regeln unten sind dort getestet. Die Zugriffsregeln (Row Level Security) und die MCP-Werkzeuge sind noch nicht umgesetzt oder getestet. In Supabase ist nichts angelegt.
+Stand: Das Schema lädt fehlerfrei in Postgres 16 und die Regeln unten sind dort getestet. Der MCP-Server ist gebaut ([`mcp/schaden-tickets-mcp-server`](../../mcp/schaden-tickets-mcp-server/README.md)) und besteht seinen Selbsttest gegen eine lokale Datenbank. Die Zugriffsregeln (Row Level Security) sind nicht getestet, der Versanddienst existiert noch nicht, und in Supabase ist nichts angelegt.
 
 ## Grundsätze
 
@@ -98,37 +98,37 @@ Für alle Werkzeuge gilt:
 
 | Werkzeug | Eingabe | Rückgabe |
 |---|---|---|
-| `list_tickets` | `status[]`, `urgency[]`, `property_id`, `assigned_staff_id`, `channel`, `since`, `limit`, `cursor` | Kurzliste: Nummer, Titel, Status, Dringlichkeit, Kanal, Adresse, Alter |
-| `get_ticket` | `ticket_id` oder `number` | Ticket mit Original und Übersetzung, Anhängen, Nachrichten, Aufträgen, offenen Freigaben, letztem Vorschlag, Protokoll |
-| `get_attachment` | `attachment_id` | Bild oder Datei zur Analyse |
-| `find_similar_tickets` | `ticket_id`, `days` (Standard 14) | offene Tickets derselben Liegenschaft mit ähnlicher Kategorie |
-| `get_property_context` | `property_id` | Kompetenzsumme, Limit für automatische Beauftragung, Hauswart, offene Tickets, gesetzte Partner |
-| `list_contractors` | `property_id`, `trade`, `emergency_only` | Partner in Reihenfolge der Priorität mit Rahmenvertrag, bevorzugtem Kanal, WhatsApp-Einwilligung |
-| `get_lifespan` | `component` | Lebensdauer in Jahren und Quelle |
-| `get_allowed_actions` | `ticket_id` | welche Statuswechsel und Werkzeuge für dieses Ticket jetzt erlaubt sind |
+| `schaden_list_tickets` | `status[]`, `urgency[]`, `property_id`, `assigned_staff_id`, `channel`, `since`, `limit`, `cursor` | Kurzliste: Nummer, Titel, Status, Dringlichkeit, Kanal, Adresse, Alter |
+| `schaden_get_ticket` | `ticket_id` oder `number` | Ticket mit Original und Übersetzung, Anhängen, Nachrichten, Aufträgen, offenen Freigaben, letztem Vorschlag, Protokoll |
+| `schaden_get_attachment` | `attachment_id` | Angaben zum Anhang; der Dateiinhalt wird noch nicht ausgeliefert |
+| `schaden_find_similar_tickets` | `ticket_id`, `days` (Standard 14) | offene Tickets derselben Liegenschaft mit ähnlicher Kategorie |
+| `schaden_get_property_context` | `property_id` | Kompetenzsumme, Limit für automatische Beauftragung, Hauswart, offene Tickets, gesetzte Partner |
+| `schaden_list_contractors` | `property_id`, `trade`, `emergency_only` | Partner in Reihenfolge der Priorität mit Rahmenvertrag, bevorzugtem Kanal, WhatsApp-Einwilligung |
+| `schaden_get_lifespan` | `component` | Lebensdauer in Jahren und Quelle |
+| `schaden_get_allowed_actions` | `ticket_id` | welche Statuswechsel und Werkzeuge für dieses Ticket jetzt erlaubt sind |
 
 ### Vorbereiten (frei für Agenten, ohne Wirkung nach aussen)
 
 | Werkzeug | Eingabe | Wirkung |
 |---|---|---|
-| `propose_triage` | `ticket_id`, `category`, `urgency`, `is_emergency`, `responsibility`, `cost_estimate_min`, `cost_estimate_max`, `duplicate_of`, `self_help_tip`, `reasoning`, `confidence` | neuer Vorschlag in `ticket_triage` |
-| `add_internal_note` | `ticket_id`, `body` | interne Notiz |
-| `draft_message` | `ticket_id`, `to` (Mieter, Handwerker, Eigentümer), `channel`, `body_german`, `template_key` | Entwurf; die Übersetzung in die Sprache des Empfängers passiert beim Versand |
-| `draft_work_order` | `ticket_id`, `contractor_id`, `instructions`, `cost_cap_chf` | Auftrag im Status Entwurf |
-| `propose_slots` | `ticket_id`, `slots[]` | Zeitfenster zur Auswahl |
-| `request_approval` | `ticket_id`, `kind`, `reason`, `amount_chf`, `work_order_id`, `message_id` | Freigabe-Antrag; Ticket geht bei Kosten auf `awaiting_approval` |
+| `schaden_propose_triage` | `ticket_id`, `category`, `urgency`, `is_emergency`, `responsibility`, `cost_estimate_min`, `cost_estimate_max`, `duplicate_of`, `self_help_tip`, `reasoning`, `confidence` | neuer Vorschlag in `ticket_triage` |
+| `schaden_add_internal_note` | `ticket_id`, `body` | interne Notiz |
+| `schaden_draft_message` | `ticket_id`, `to` (Mieter, Handwerker, Eigentümer), `contractor_id`, `channel`, `body_german`, `template_key` | Entwurf; die Übersetzung in die Sprache des Empfängers passiert beim Versand |
+| `schaden_draft_work_order` | `ticket_id`, `contractor_id`, `instructions`, `cost_cap_chf` | Auftrag im Status Entwurf |
+| `schaden_propose_slots` | `ticket_id`, `slots[]` | Zeitfenster zur Auswahl |
+| `schaden_request_approval` | `ticket_id`, `kind`, `reason`, `amount_chf`, `work_order_id`, `message_id` | Freigabe-Antrag; Ticket geht bei Kosten auf `awaiting_approval` |
 
 ### Auslösen (mit Schranken)
 
 | Werkzeug | Eingabe | Erlaubt, wenn | Sonst |
 |---|---|---|---|
-| `send_message` | `message_id` | Vorlage ist für Agenten freigegeben (Eingangsbestätigung, Statusmeldung, Rückfrage) und der Kanal ist für den Empfänger zulässig | Freigabe-Antrag |
-| `send_work_order` | `work_order_id` | Einstufung bestätigt, Kostendach höchstens `auto_dispatch_limit_chf` und höchstens Kompetenzsumme, Partner ist für Liegenschaft und Gewerk gesetzt, kein offener Duplikat-Verdacht | Freigabe-Antrag |
-| `set_status` | `ticket_id`, `to_status` | Wechsel ist für Agenten freigegeben | Ablehnung mit Verweis auf `request_approval` |
-| `record_contractor_response` | `work_order_id`, `response` (angenommen, abgelehnt, erledigt), `slot_id`, `completion_note`, `invoiced_amount_chf` | Antwort stammt aus einer eingegangenen Nachricht des Handwerkers | Ablehnung |
-| `escalate_emergency` | `ticket_id`, `emergency_type` | immer | – |
+| `schaden_send_message` | `message_id` | Vorlage ist für Agenten freigegeben (Eingangsbestätigung, Statusmeldung, Rückfrage) und der Kanal ist für den Empfänger zulässig | Freigabe-Antrag |
+| `schaden_send_work_order` | `work_order_id` | Einstufung bestätigt, Kostendach höchstens `auto_dispatch_limit_chf` und höchstens Kompetenzsumme, Partner ist für Liegenschaft und Gewerk gesetzt, kein offener Duplikat-Verdacht | Freigabe-Antrag |
+| `schaden_set_status` | `ticket_id`, `to_status` | Wechsel ist für Agenten freigegeben | Ablehnung mit Verweis auf `schaden_request_approval` |
+| `schaden_record_contractor_response` | `work_order_id`, `response` (angenommen, abgelehnt, erledigt), `source_message_id`, `slot_id`, `completion_note`, `invoiced_amount_chf` | Antwort stammt aus einer eingegangenen Nachricht des Handwerkers | Ablehnung |
+| `schaden_escalate_emergency` | `ticket_id`, `emergency_type` | immer | – |
 
-`escalate_emergency` setzt das Ticket auf Notfall, alarmiert den Pikettdienst und informiert die zuständige Person. Es ist bewusst das einzige Werkzeug ohne Schranke: Ein falscher Alarm ist billiger als ein übersehener Notfall.
+`schaden_escalate_emergency` setzt das Ticket auf Notfall, alarmiert den Pikettdienst und informiert die zuständige Person. Es ist bewusst das einzige Werkzeug ohne Schranke: Ein falscher Alarm ist billiger als ein übersehener Notfall.
 
 Der Standardwert von `auto_dispatch_limit_chf` ist 0. Ohne bewusste Einstellung der Verwaltung beauftragt ein Agent also nie selbst.
 
@@ -147,16 +147,17 @@ Diese Aktionen gibt es nur in der Oberfläche für Mitarbeitende:
 
 | Skill | Liest | Schreibt |
 |---|---|---|
-| Triage | `get_ticket`, `get_attachment`, `find_similar_tickets`, `get_property_context`, `get_lifespan` | `propose_triage`, `escalate_emergency`, `draft_message` (Rückfrage) |
-| Handwerkerauftrag | `get_ticket`, `list_contractors`, `get_property_context` | `draft_work_order`, `send_work_order`, `request_approval`, `propose_slots` |
-| Statuspflege | `list_tickets`, `get_ticket`, `get_allowed_actions` | `record_contractor_response`, `set_status`, `draft_message`, `send_message` |
-| Eigentümer-Reporting | `list_tickets`, `get_property_context` | – |
+| Triage | `schaden_get_ticket`, `schaden_get_attachment`, `schaden_find_similar_tickets`, `schaden_get_property_context`, `schaden_get_lifespan` | `schaden_propose_triage`, `schaden_escalate_emergency`, `schaden_draft_message` (Rückfrage) |
+| Handwerkerauftrag | `schaden_get_ticket`, `schaden_list_contractors`, `schaden_get_property_context` | `schaden_draft_work_order`, `schaden_send_work_order`, `schaden_request_approval`, `schaden_propose_slots` |
+| Statuspflege | `schaden_list_tickets`, `schaden_get_ticket`, `schaden_get_allowed_actions` | `schaden_record_contractor_response`, `schaden_set_status`, `schaden_draft_message`, `schaden_send_message` |
+| Eigentümer-Reporting | `schaden_list_tickets`, `schaden_get_property_context` | – |
 
 ## Offen
 
 - Zugriffsregeln (Row Level Security) sind geschrieben, aber nicht getestet.
 - Löschen und Anonymisieren nach Datenschutzgesetz ist nicht entworfen.
-- Die Liste der für Agenten freigegebenen Nachrichtenvorlagen fehlt.
+- Die für Agenten freigegebenen Nachrichtenvorlagen stehen pro Verwaltung in `agent_message_templates` (Standard: Eingangsbestätigung, Statusmeldung, Rückfrage); die Vorlagentexte selbst fehlen.
+- Der Versanddienst (SMS, WhatsApp, E-Mail, Pikett-Alarm) fehlt; der Server stellt Nachrichten nur in die Warteschlange.
 - Abgleich mit dem ERP: Es gibt nur die Referenzfelder `erp_ref`, noch keinen Abgleich.
 - Aufbewahrungsfristen für Fotos und Sprachaufnahmen sind nicht festgelegt.
 - Kategorien und Gewerke sind freier Text; eine feste Liste ist sinnvoll, sobald echte Meldungen vorliegen.
