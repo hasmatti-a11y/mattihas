@@ -83,6 +83,8 @@
     const box = $("toast");
     box.textContent = message;
     box.className = bad ? "toast bad" : "toast";
+    box.hidden = true;
+    void box.offsetWidth; // Bewegung bei jeder neuen Meldung neu starten
     box.hidden = false;
     clearTimeout(toastTimer);
     toastTimer = setTimeout(() => { box.hidden = true; }, 4200);
@@ -172,6 +174,8 @@
     const focusId = document.activeElement?.closest?.(".tk")?.dataset.id;
     const scroll = board.parentElement.scrollLeft;
     const tickets = visibleTickets();
+    // Vorherige Lage der Karten merken, damit sie sichtbar an ihren neuen Platz wandern
+    const before = new Map([...board.querySelectorAll(".tk")].map((c) => [c.dataset.id, c.getBoundingClientRect()]));
     board.replaceChildren();
 
     const counts = COLUMNS.map((c) => tickets.filter((t) => columnOf(t).key === c.key).length);
@@ -201,7 +205,35 @@
         }, inLane.filter((t) => columnOf(t).key === c.key).map((t) => el("div", { role: "listitem" }, card(t)))))));
     }
     board.parentElement.scrollLeft = scroll;
+    moveCards(board, before);
     if (focusId) board.querySelector(`.tk[data-id="${focusId}"]`)?.focus({ preventScroll: true });
+  }
+
+  // Karten gleiten von der alten an die neue Stelle; neue Karten erscheinen mit kurzem Aufploppen
+  function moveCards(board, before) {
+    if (before.size === 0 || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    for (const c of board.querySelectorAll(".tk")) {
+      const old = before.get(c.dataset.id), now = c.getBoundingClientRect();
+      if (!old) {
+        c.animate([{ opacity: 0, transform: "scale(0.9)" }, { opacity: 1, transform: "none" }], { duration: 420, easing: "cubic-bezier(0.34, 1.4, 0.64, 1)" });
+        continue;
+      }
+      const dx = old.left - now.left, dy = old.top - now.top;
+      if (Math.abs(dx) < 1 && Math.abs(dy) < 1) continue;
+      const far = Math.abs(dx) > 40;
+      c.animate([{ transform: `translate(${dx}px, ${dy}px)${far ? " scale(1.03)" : ""}`, boxShadow: far ? "0 12px 28px rgba(10,16,15,0.22)" : "none", zIndex: 3 }, { transform: "none", boxShadow: "none", zIndex: 3 }],
+        { duration: far ? 560 : 360, easing: "cubic-bezier(0.32, 0.72, 0, 1)" });
+    }
+  }
+
+  // Link weitergeben: WhatsApp öffnet sich mit vorbereitetem Text, der Empfänger wird dort gewählt
+  function share(text, link, openLabel) {
+    return el("div", { class: "share-row" },
+      el("a", { class: "btn small wa", href: `https://wa.me/?text=${encodeURIComponent(text)}`, target: "_blank", rel: "noopener", text: "Per WhatsApp senden" }),
+      el("button", { type: "button", class: "btn ghost small", onclick: async () => {
+        try { await navigator.clipboard.writeText(link); toast("Link kopiert."); } catch { toast("Kopieren hat nicht geklappt. Bitte den Link von Hand kopieren.", true); }
+      }, text: "Link kopieren" }),
+      el("a", { class: "btn ghost small", href: link, target: "_blank", rel: "noopener", text: openLabel }));
   }
 
   function svg(paths, size = 20) {
@@ -279,11 +311,32 @@
     state.editing = false;
     state.cancelling = false;
     state.lastFocus = opener ?? document.activeElement;
+    closing?.cancel();
+    const wasOpen = !$("drawer").hidden;
+    $("drawer").classList.remove("settled");
     renderDrawer();
     $("drawer").hidden = false;
     $("scrim").hidden = false;
+    // Nach dem Einfahren keine Einblend-Bewegung mehr, sonst flackert jede Aktualisierung
+    setTimeout(() => $("drawer").classList.add("settled"), wasOpen ? 0 : 700);
     $("d-title").focus({ preventScroll: true });
     renderMain();
+  }
+
+  // Detailansicht fährt hinaus, bevor sie verschwindet
+  let closing = null;
+  function hideDrawer() {
+    const drawer = $("drawer"), scrim = $("scrim");
+    if (drawer.hidden) return;
+    if (matchMedia("(prefers-reduced-motion: reduce)").matches) { drawer.hidden = true; scrim.hidden = true; return; }
+    scrim.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 240, easing: "ease", fill: "forwards" });
+    closing = drawer.animate([{ transform: "none" }, { transform: "translateX(100%)" }], { duration: 300, easing: "cubic-bezier(0.32, 0.72, 0, 1)", fill: "forwards" });
+    const mine = closing;
+    const done = () => {
+      for (const a of [...drawer.getAnimations(), ...scrim.getAnimations()]) a.cancel();
+      if (closing === mine) { closing = null; if (!state.selected) { drawer.hidden = true; scrim.hidden = true; } }
+    };
+    mine.finished.then(done, done);
   }
 
   function closeDrawer() {
@@ -291,8 +344,7 @@
     state.selected = null;
     state.editing = false;
     state.cancelling = false;
-    $("drawer").hidden = true;
-    $("scrim").hidden = true;
+    hideDrawer();
     renderMain();
     const back = document.querySelector(`.tk[data-id="${id}"], tr[data-id="${id}"] button`);
     (back ?? state.lastFocus)?.focus?.({ preventScroll: true });
@@ -383,9 +435,11 @@
           w.completion_note ? kv("Ausgeführt", w.completion_note) : null,
           w.invoiced_amount_chf != null ? kv("Betrag", chf(w.invoiced_amount_chf)) : null));
       if (w.status === "sent" || w.status === "scheduled") {
-        order.append(el("div", { class: "note stack", style: "gap:6px" },
-          el("span", { text: "Demo: Es wird nichts versendet. In echt erhält der Handwerker diesen Link per E-Mail oder WhatsApp." }),
-          el("a", { href: new URL(`order.html?o=${w.token}`, location.href).href, target: "_blank", rel: "noopener", style: "font-weight:650;color:inherit;overflow-wrap:anywhere", text: "Auftragsseite des Handwerkers öffnen" })));
+        const orderLink = new URL(`order.html?o=${w.token}`, location.href).href;
+        const orderText = `${t.is_emergency ? "NOTFALL: " : ""}Neuer Auftrag ${t.number} von Muster Immobilien AG: ${t.title ?? "Schadensmeldung"}. ${[t.address, t.unit].filter(Boolean).join(", ")}. Details ansehen und Termin wählen: ${orderLink}`;
+        order.append(el("div", { class: "note stack", style: "gap:8px" },
+          el("span", { text: "Die Demo versendet nichts automatisch. Schicken Sie den Auftragslink selbst, zum Beispiel per WhatsApp." }),
+          share(orderText, orderLink, "Auftragsseite öffnen")));
       }
       if (w.status === "declined") order.append(el("p", { class: "note warn", text: `${w.contractor} hat abgelehnt. Bitte den nächsten Partner beauftragen.` }));
       body.append(order);
@@ -404,8 +458,8 @@
             ? el("span", { class: "muted", style: "font-size:13px", text: `${m.direction === "out" ? "Gesendet als" : "Original"}${m.language ? ` (${m.language})` : ""}: ${m.original}` }) : null,
           m.direction === "in" && !m.german ? el("span", { class: "muted", style: "font-size:13px", text: "Keine Übersetzung verfügbar." }) : null)),
         t.status === "awaiting_tenant" ? el("div", { class: "note stack", style: "gap:6px" },
-          el("span", { text: "Wartet auf die Antwort des Mieters. Demo: Es wird nichts versendet; der Mieter sieht die Frage auf seiner Statusseite." }),
-          el("a", { href: statusLink, target: "_blank", rel: "noopener", style: "font-weight:650;color:inherit;overflow-wrap:anywhere", text: "Statusseite des Mieters öffnen" })) : null,
+          el("span", { text: "Wartet auf die Antwort des Mieters. Die Demo versendet nichts automatisch; der Mieter sieht die Frage auf seiner Statusseite." }),
+          share(`Muster Immobilien AG: Wir haben eine Rückfrage zu Ihrer Meldung ${t.number}. Bitte antworten Sie hier: ${statusLink}`, statusLink, "Statusseite öffnen")) : null,
         canAsk ? el("form", { class: "stack", style: "gap:8px", novalidate: true, onsubmit: (e) => { e.preventDefault(); sendQuestion(t); } },
           el("label", { class: "sr", for: "q-body", text: "Neue Rückfrage an den Mieter, auf Deutsch" }),
           el("textarea", { id: "q-body", class: "input", maxlength: "1000", placeholder: foreign ? `Frage auf Deutsch schreiben. Sie wird für den Mieter übersetzt (${t.source_language}).` : "Frage an den Mieter", style: "min-height:64px;font-size:14px" }),
