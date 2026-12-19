@@ -125,3 +125,41 @@ window.T = {
     errPhoto: "No se ha podido leer una foto. Elija otra.",
   },
 };
+
+// Texte der geführten Schritte
+Object.assign(window.T.de, {
+  start: "Meldung starten", next: "Weiter", step: "Schritt {n} von 2", where: "Wo ist der Schaden?",
+  emCardTitle: "Wasser läuft aus, Gasgeruch, kein Strom?", emCardText: "Der Notfall-Weg zeigt Ihnen sofort, was zu tun ist.", emCardBtn: "Notfall melden",
+  emOn: "Als Notfall markiert", emUndo: "Doch kein Notfall", waitTitle: "Einen Moment",
+  prog: ["Meldung wird übertragen …", "Text wird übersetzt …", "Meldung wird eingestuft …", "Gleich fertig …"],
+});
+Object.assign(window.T.en, {
+  start: "Start report", next: "Next", step: "Step {n} of 2", where: "Where is the problem?",
+  emCardTitle: "Water leaking, smell of gas, no power?", emCardText: "The emergency path shows you right away what to do.", emCardBtn: "Report an emergency",
+  emOn: "Marked as emergency", emUndo: "Not an emergency after all", waitTitle: "One moment",
+  prog: ["Sending your report …", "Translating the text …", "Assessing the report …", "Almost done …"],
+});
+Object.assign(window.T.fr, {
+  start: "Commencer", next: "Continuer", step: "Étape {n} sur 2", where: "Où se trouve le dégât ?",
+  emCardTitle: "Fuite d'eau, odeur de gaz, plus de courant ?", emCardText: "Le parcours d'urgence vous indique tout de suite quoi faire.", emCardBtn: "Signaler une urgence",
+  emOn: "Marqué comme urgence", emUndo: "Finalement pas une urgence", waitTitle: "Un instant",
+  prog: ["Envoi de votre annonce …", "Traduction du texte …", "Évaluation de l'annonce …", "Presque terminé …"],
+});
+Object.assign(window.T.it, {
+  start: "Iniziare", next: "Avanti", step: "Passo {n} di 2", where: "Dove si trova il danno?",
+  emCardTitle: "Perdita d'acqua, odore di gas, niente corrente?", emCardText: "Il percorso d'emergenza le mostra subito che cosa fare.", emCardBtn: "Segnalare un'emergenza",
+  emOn: "Segnalato come emergenza", emUndo: "Non è un'emergenza", waitTitle: "Un momento",
+  prog: ["Invio della segnalazione …", "Traduzione del testo …", "Valutazione della segnalazione …", "Quasi finito …"],
+});
+Object.assign(window.T.pt, {
+  start: "Começar", next: "Continuar", step: "Passo {n} de 2", where: "Onde é o dano?",
+  emCardTitle: "Fuga de água, cheiro a gás, sem eletricidade?", emCardText: "O percurso de emergência mostra-lhe de imediato o que fazer.", emCardBtn: "Comunicar uma emergência",
+  emOn: "Marcado como emergência", emUndo: "Afinal não é emergência", waitTitle: "Um momento",
+  prog: ["A enviar a comunicação …", "A traduzir o texto …", "A avaliar a comunicação …", "Quase pronto …"],
+});
+Object.assign(window.T.es, {
+  start: "Empezar", next: "Continuar", step: "Paso {n} de 2", where: "¿Dónde está el daño?",
+  emCardTitle: "¿Fuga de agua, olor a gas, sin electricidad?", emCardText: "La vía de emergencia le muestra enseguida qué hacer.", emCardBtn: "Comunicar una emergencia",
+  emOn: "Marcado como emergencia", emUndo: "Al final no es una emergencia", waitTitle: "Un momento",
+  prog: ["Enviando el aviso …", "Traduciendo el texto …", "Evaluando el aviso …", "Casi listo …"],
+});

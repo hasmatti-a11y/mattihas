@@ -49,7 +49,7 @@ Die Funktion nimmt Aufrufe von `https://www.velox-kai.ch` und `https://velox-kai
 - **Spracheingabe:** nutzt die Spracherkennung des Browsers. Sie läuft in Chrome, Edge und Safari, nicht in Firefox, kennt kein Schweizerdeutsch und schickt den Ton an den Browser-Hersteller.
 - **Oberfläche:** in sechs Sprachen übersetzt (de, en, fr, it, pt, es). Bei den übrigen wählbaren Sprachen bleibt sie englisch; die Meldung selbst kann in jeder Sprache erfasst werden.
 - **Daten:** Text und Fotos gehen zur Einstufung an die Claude-API (Verarbeitung in den USA). Darum der Hinweis, keine echten Personendaten einzugeben.
-- **Modell:** `claude-opus-5-5` mit tiefem Aufwand. Ein günstigeres Modell lässt sich in `index.ts` einstellen.
+- **Modell:** `claude-opus-5-5` mit tiefem Aufwand. Im Vergleich an 16 Testmeldungen (`eval/haiku-vs-opus-results.json`) war `claude-haiku-5-5` rund 2,7-mal schneller und etwa 40-mal günstiger und stufte alle 16 gleich richtig ein, antwortete dem Mieter aber in 7 von 11 fremdsprachigen Fällen auf Deutsch statt in seiner Sprache. Darum bleibt Opus.
 
 ## Geprüft
 
