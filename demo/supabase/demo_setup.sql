@@ -598,3 +598,168 @@ do $$ begin
     on conflict (id) do nothing;
   end if;
 end $$;
+
+-- ---------------------------------------------------------------------------
+-- WhatsApp: Meldungen und Antworten über die WhatsApp Business Platform
+-- (ersetzt demo_create_ticket, demo_backoffice_ask und demo_tenant_reply weiter oben)
+-- ---------------------------------------------------------------------------
+-- Schon verarbeitete WhatsApp-Nachrichten: Meta stellt Nachrichten bei Bedarf mehrfach zu
+create table if not exists demo_wa_seen (
+  message_id text primary key,
+  created_at timestamptz not null default now()
+);
+alter table demo_wa_seen enable row level security;
+
+-- true, wenn die Nachricht neu ist und jetzt verarbeitet werden soll
+create or replace function demo_wa_claim(p_id text) returns boolean language plpgsql set search_path = public, pg_temp as $$
+declare n int;
+begin
+  delete from demo_wa_seen where created_at < now() - interval '7 days';
+  insert into demo_wa_seen (message_id) values (left(p_id, 200)) on conflict do nothing;
+  get diagnostics n = row_count;
+  return n = 1;
+end $$;
+
+-- Was ist zu dieser Nummer offen? awaiting: Meldung mit offener Rückfrage; recent: Meldung der letzten 30 Minuten (für nachgereichte Fotos)
+create or replace function demo_wa_context(p_phone text) returns jsonb language sql stable set search_path = public, pg_temp as $$
+  select jsonb_build_object(
+    'awaiting', (select jsonb_build_object('id', t.id, 'token', t.public_token, 'number', t.number, 'language', t.source_language)
+                   from tickets t where t.org_id = demo_org() and t.reporter_phone = p_phone and t.status = 'awaiting_tenant'
+                  order by t.updated_at desc limit 1),
+    'recent', (select jsonb_build_object('id', t.id, 'number', t.number, 'language', t.source_language)
+                 from tickets t where t.org_id = demo_org() and t.reporter_phone = p_phone
+                  and t.status in ('new', 'triaged', 'awaiting_tenant') and t.created_at > now() - interval '30 minutes'
+                order by t.created_at desc limit 1))
+$$;
+
+-- Foto zu einer bestehenden Meldung nachreichen (höchstens drei Fotos des Mieters)
+create or replace function demo_wa_attach(p_ticket uuid, p_path text) returns jsonb language plpgsql set search_path = public, pg_temp as $$
+declare t tickets; n int;
+begin
+  select * into t from tickets where id = p_ticket and org_id = demo_org() for update;
+  if not found then return jsonb_build_object('error', 'not_found'); end if;
+  select count(*) into n from ticket_attachments where ticket_id = t.id and kind = 'photo' and uploaded_by = 'tenant';
+  if n >= 3 then return jsonb_build_object('error', 'too_many'); end if;
+  insert into ticket_attachments (ticket_id, kind, storage_path, caption, uploaded_by)
+  values (t.id, 'photo', p_path, 'Foto ' || (n + 1), 'tenant');
+  insert into ticket_events (ticket_id, org_id, actor_type, actor_label, event_type, reason)
+  values (t.id, t.org_id, 'tenant', 'Mieter', 'photo_added', 'Foto per WhatsApp nachgereicht');
+  return jsonb_build_object('number', t.number, 'photos', n + 1);
+end $$;
+
+-- Legt eine Meldung an. p: id, text, room, unit_label, reporter_name, reporter_phone, channel, emergency_hint, ai (oder null), photos [{path, caption}]
+create or replace function demo_create_ticket(p jsonb) returns jsonb language plpgsql set search_path = public, pg_temp as $$
+declare ai jsonb := nullif(p->'ai', 'null'::jsonb);
+        tid uuid := (p->>'id')::uuid;
+        ch intake_channel := coalesce(p->>'channel', 'widget')::intake_channel;
+        uid uuid; emergency boolean; t tickets; ph jsonb;
+begin
+  if not demo_rate_ok() then
+    return jsonb_build_object('error', 'rate_limited');
+  end if;
+  if coalesce(length(p->>'text'), 0) < 3 then
+    return jsonb_build_object('error', 'text_missing');
+  end if;
+  select id into uid from units where property_id = 'd0000000-0000-4000-8000-000000000010' and label = p->>'unit_label';
+  emergency := coalesce((ai->>'is_emergency')::boolean, false) or coalesce((p->>'emergency_hint')::boolean, false);
+
+  insert into tickets (id, org_id, number, property_id, unit_id, reporter_name, reporter_phone, room, channel, source_language,
+                       original_text, german_text, title, is_emergency, emergency_type, urgency)
+  values (tid, demo_org(), '', 'd0000000-0000-4000-8000-000000000010', uid, nullif(left(p->>'reporter_name', 80), ''),
+          nullif(left(p->>'reporter_phone', 20), ''),
+          nullif(left(p->>'room', 40), ''), ch, ai->>'source_language',
+          left(p->>'text', 4000), ai->>'german_text', coalesce(ai->>'title', left(p->>'text', 60)),
+          emergency, case when emergency then coalesce(nullif(ai->>'emergency_type', 'none'), 'gemeldet') end,
+          case when emergency then 'emergency' else 'normal' end::ticket_urgency)
+  returning * into t;
+
+  insert into ticket_events (ticket_id, org_id, actor_type, actor_label, event_type, to_status, reason)
+  values (t.id, t.org_id, case when ch = 'phone_manual' then 'staff' else 'tenant' end::actor_type,
+          case ch when 'whatsapp' then 'WhatsApp' when 'phone_manual' then 'Demo Bewirtschaftung' when 'qr' then 'QR-Code' else 'Demo-Widget' end,
+          'ticket_created', 'new',
+          case ch when 'whatsapp' then 'Meldung über WhatsApp' when 'phone_manual' then 'Anruf, von der Verwaltung erfasst' when 'qr' then 'Meldung über den QR-Code' else 'Meldung über das Demo-Widget' end);
+
+  for ph in select * from jsonb_array_elements(coalesce(p->'photos', '[]')) loop
+    insert into ticket_attachments (ticket_id, kind, storage_path, caption, uploaded_by)
+    values (t.id, 'photo', ph->>'path', ph->>'caption', 'tenant');
+  end loop;
+
+  if ai is not null then
+    insert into ticket_triage (ticket_id, agent_label, category, trade, urgency, is_emergency, responsibility,
+                               cost_estimate_min, cost_estimate_max, self_help_tip, reasoning, confidence)
+    values (t.id, 'intake-triage', ai->>'category', ai->>'trade', (ai->>'urgency')::ticket_urgency,
+            (ai->>'is_emergency')::boolean, (ai->>'responsibility')::responsibility,
+            (ai->>'cost_estimate_min')::numeric, (ai->>'cost_estimate_max')::numeric,
+            ai->>'self_help_tip_german', coalesce(ai->>'reasoning', 'ohne Begründung'),
+            least(greatest(coalesce((ai->>'confidence')::numeric, 0.5), 0), 1));
+    insert into ticket_events (ticket_id, org_id, actor_type, actor_label, event_type, reason)
+    values (t.id, t.org_id, 'agent', 'intake-triage', 'triage_proposed', left(coalesce(ai->>'reasoning', ''), 500));
+  end if;
+
+  if emergency then
+    insert into ticket_messages (ticket_id, direction, party, channel, language, body_original, body_german, status, template_key, author_type, author_label, sent_at)
+    values (t.id, 'out', 'staff', 'internal', 'de', 'NOTFALL bei Ticket ' || t.number, 'NOTFALL bei Ticket ' || t.number, 'queued', 'emergency_alert', 'system', 'Demo', now());
+    insert into ticket_events (ticket_id, org_id, actor_type, actor_label, event_type, reason)
+    values (t.id, t.org_id, 'system', 'Demo', 'emergency_escalated', 'Notfall erkannt oder vom Mieter gemeldet');
+  end if;
+
+  return jsonb_build_object('number', t.number, 'token', t.public_token, 'is_emergency', t.is_emergency);
+end $$;
+
+-- Rückfrage an den Mieter. p: german (Text der Verwaltung), translated (in der Sprache des Mieters, sonst leer), language.
+-- Kam die Meldung per WhatsApp, gibt wa_to die Nummer zurück, an die die Edge Function die Frage sendet.
+create or replace function demo_backoffice_ask(p_ticket uuid, p jsonb) returns jsonb language plpgsql set search_path = public, pg_temp as $$
+declare t tickets; german text := btrim(coalesce(p->>'german', '')); translated text := nullif(btrim(coalesce(p->>'translated', '')), '');
+        via message_channel;
+begin
+  perform set_config('app.actor_type', 'staff', true);
+  select * into t from tickets where id = p_ticket and org_id = demo_org() for update;
+  if not found then return jsonb_build_object('error', 'not_found'); end if;
+  if t.status not in ('new', 'triaged') then return jsonb_build_object('error', 'wrong_status', 'status', t.status); end if;
+  if length(german) < 3 or length(german) > 1000 then return jsonb_build_object('error', 'input_invalid'); end if;
+  via := case when t.channel = 'whatsapp' and t.reporter_phone is not null then 'whatsapp' else 'widget' end;
+  insert into ticket_messages (ticket_id, direction, party, channel, language, body_original, body_german, status, template_key, author_type, author_label, sent_at)
+  values (t.id, 'out', 'tenant', via, case when translated is null then 'de' else left(coalesce(p->>'language', t.source_language, 'de'), 20) end,
+          coalesce(left(translated, 2000), german), german, 'sent', 'clarifying_question', 'staff', 'Demo Bewirtschaftung', now());
+  update tickets set status = 'awaiting_tenant' where id = t.id;
+  insert into ticket_events (ticket_id, org_id, actor_type, actor_label, event_type, from_status, to_status, reason)
+  values (t.id, t.org_id, 'staff', 'Demo Bewirtschaftung', 'question_asked', t.status, 'awaiting_tenant', left(german, 500));
+  return jsonb_build_object('status', 'awaiting_tenant', 'wa_to', case when via = 'whatsapp' then t.reporter_phone end);
+end $$;
+
+-- Antwort des Mieters über seine Statusseite oder per WhatsApp. p: original, german (übersetzt, sonst leer), language, channel
+create or replace function demo_tenant_reply(p_token text, p jsonb) returns jsonb language plpgsql set search_path = public, pg_temp as $$
+declare t tickets; original text := btrim(coalesce(p->>'original', '')); back ticket_status;
+        via message_channel := case when p->>'channel' = 'whatsapp' then 'whatsapp' else 'widget' end;
+begin
+  perform set_config('app.actor_type', 'tenant', true);
+  select * into t from tickets where public_token = p_token and org_id = demo_org() for update;
+  if not found then return jsonb_build_object('error', 'not_found'); end if;
+  if t.status <> 'awaiting_tenant' then return jsonb_build_object('error', 'wrong_status', 'status', t.status); end if;
+  if length(original) < 2 or length(original) > 2000 then return jsonb_build_object('error', 'input_invalid'); end if;
+  insert into ticket_messages (ticket_id, direction, party, channel, language, body_original, body_german, status, author_type, author_label)
+  values (t.id, 'in', 'tenant', via, left(coalesce(p->>'language', t.source_language), 20), original,
+          nullif(left(btrim(coalesce(p->>'german', '')), 4000), ''), 'received', 'tenant', 'Mieter');
+  -- zurück in den Stand vor der Rückfrage
+  back := case when t.triage_confirmed_at is not null then 'triaged' else 'new' end;
+  update tickets set status = back where id = t.id;
+  insert into ticket_events (ticket_id, org_id, actor_type, actor_label, event_type, from_status, to_status, reason)
+  values (t.id, t.org_id, 'tenant', 'Mieter', 'tenant_replied', 'awaiting_tenant', back,
+          case when via = 'whatsapp' then 'Antwort auf die Rückfrage, per WhatsApp' else 'Antwort auf die Rückfrage' end);
+  return jsonb_build_object('status', back);
+end $$;
+
+do $$
+declare f text;
+begin
+  foreach f in array array['demo_wa_claim(text)', 'demo_wa_context(text)', 'demo_wa_attach(uuid, text)'] loop
+    execute format('revoke all on function %s from public', f);
+    if exists (select 1 from pg_roles where rolname = 'anon') then
+      execute format('revoke all on function %s from anon, authenticated', f);
+      execute format('grant execute on function %s to service_role', f);
+    end if;
+  end loop;
+  if exists (select 1 from pg_roles where rolname = 'anon') then
+    revoke all on table demo_wa_seen from anon, authenticated;
+  end if;
+end $$;

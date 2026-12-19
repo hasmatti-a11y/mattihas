@@ -1,10 +1,14 @@
 // Edge Function "demo": öffentliche Demo der Schadensmeldung.
 // Aktionen: intake, status, reply (offen, begrenzt), order, order_respond (über den Token des Auftrags)
 // sowie list, confirm, triage, note, ask, capture, dispatch, close, cancel, purge (mit Zugangscode).
-// Secrets: ANTHROPIC_API_KEY, DEMO_ACCESS_CODE. Optional: ALLOWED_ORIGINS (kommagetrennt).
+// Dazu der WhatsApp-Eingang: Meta ruft diese Adresse auf (GET zur Prüfung, POST mit Signatur für Nachrichten).
+// Secrets: ANTHROPIC_API_KEY, DEMO_ACCESS_CODE. Optional: ALLOWED_ORIGINS (kommagetrennt), PUBLIC_SITE_URL.
+// Für WhatsApp: WHATSAPP_VERIFY_TOKEN, WHATSAPP_APP_SECRET, WHATSAPP_ACCESS_TOKEN, WHATSAPP_PHONE_NUMBER_ID;
+// optional WHATSAPP_API_VERSION.
 import Anthropic from "npm:@anthropic-ai/sdk@1.23.0";
 import { jsonSchemaOutputFormat } from "npm:@anthropic-ai/sdk@1.23.0/helpers/json-schema";
 import { createClient } from "npm:@supabase/supabase-js@2.120.1";
+import { extractMessages, handleMessage, verifySignature, type ReportResult, type WaDeps } from "./whatsapp.ts";
 
 const BUCKET = "ticket-attachments";
 const MAX_TEXT = 2000;
@@ -162,18 +166,19 @@ async function removeFiles(paths: string[]): Promise<void> {
   if (paths.length > 0) await supabase.storage.from(BUCKET).remove(paths);
 }
 
+// Legt eine Meldung an: prüfen, einstufen, Fotos speichern, Ticket schreiben. Gibt Status und Antwort wie für HTTP zurück.
 // staffChannel: vom Backoffice erfasste Meldung (z. B. ein Anruf); sie wird immer angelegt
-async function intake(req: Request, body: any, staffChannel?: string): Promise<Response> {
+async function createReport(body: any, staffChannel?: string): Promise<ReportResult> {
   const text = typeof body.text === "string" ? body.text.trim() : "";
-  if (text.length < 3) return reply(req, 400, { error: "text_missing" });
-  if (text.length > MAX_TEXT) return reply(req, 400, { error: "text_too_long" });
+  if (text.length < 3) return { status: 400, body: { error: "text_missing" } };
+  if (text.length > MAX_TEXT) return { status: 400, body: { error: "text_too_long" } };
   const photos: Photo[] = Array.isArray(body.photos) ? body.photos.slice(0, MAX_PHOTOS) : [];
   for (const p of photos) {
     if (typeof p?.data !== "string" || p.data.length > MAX_PHOTO_B64 || !/^[A-Za-z0-9+/=]+$/.test(p.data)) {
-      return reply(req, 400, { error: "photo_invalid" });
+      return { status: 400, body: { error: "photo_invalid" } };
     }
   }
-  if (!(await rpc("demo_rate_ok"))) return reply(req, 429, { error: "rate_limited" });
+  if (!(await rpc("demo_rate_ok"))) return { status: 429, body: { error: "rate_limited" } };
 
   // Alte Demo-Daten wegräumen, bevor neue dazukommen
   const purged = await rpc("demo_purge", { p_all: false });
@@ -191,7 +196,7 @@ async function intake(req: Request, body: any, staffChannel?: string): Promise<R
     console.error("triage failed:", error instanceof Anthropic.APIError ? `${error.status} ${error.message}` : error);
   }
   if (ai && ai.is_damage_report === false && !emergencyHint && !staffChannel) {
-    return reply(req, 200, { accepted: false, message: ai.tenant_confirmation ?? "" });
+    return { status: 200, body: { accepted: false, message: ai.tenant_confirmation ?? "" } };
   }
 
   const id = crypto.randomUUID();
@@ -203,30 +208,155 @@ async function intake(req: Request, body: any, staffChannel?: string): Promise<R
     else console.error("upload failed:", error.message);
   }
 
+  const channel = staffChannel ?? (body.channel === "whatsapp" ? "whatsapp" : body.channel === "qr" ? "qr" : "widget");
   const created = await rpc("demo_create_ticket", {
     p: {
       id, text, room, unit_label: body.unit_label ?? null, reporter_name: body.reporter_name ?? null,
-      channel: staffChannel ?? (body.channel === "qr" ? "qr" : "widget"), emergency_hint: emergencyHint, ai, photos: stored,
+      reporter_phone: channel === "whatsapp" ? body.reporter_phone ?? null : null,
+      channel, emergency_hint: emergencyHint, ai, photos: stored,
     },
   });
   if (created.error) {
     await removeFiles(stored.map((s) => s.path));
-    return reply(req, created.error === "rate_limited" ? 429 : 400, created);
+    return { status: created.error === "rate_limited" ? 429 : 400, body: created };
   }
-  return reply(req, 200, {
-    accepted: true,
-    number: created.number,
-    token: created.token,
-    is_emergency: created.is_emergency,
-    ai_available: !aiError,
-    language: ai?.source_language ?? null,
-    language_name: ai?.language_name_german ?? null,
-    confirmation: ai?.tenant_confirmation ?? null,
-    self_help_tip: ai?.tenant_self_help_tip ?? null,
-    safety_steps: created.is_emergency ? (ai?.tenant_safety_steps ?? []) : [],
-    german_text: ai?.german_text ?? null,
-    photos_stored: stored.length,
-  });
+  return {
+    status: 200,
+    body: {
+      accepted: true,
+      number: created.number,
+      token: created.token,
+      is_emergency: created.is_emergency,
+      ai_available: !aiError,
+      language: ai?.source_language ?? null,
+      language_name: ai?.language_name_german ?? null,
+      confirmation: ai?.tenant_confirmation ?? null,
+      self_help_tip: ai?.tenant_self_help_tip ?? null,
+      safety_steps: created.is_emergency ? (ai?.tenant_safety_steps ?? []) : [],
+      german_text: ai?.german_text ?? null,
+      photos_stored: stored.length,
+    },
+  };
+}
+
+// Meldung über die Webseite oder aus dem Backoffice. Der Kanal "whatsapp" ist dem signierten Eingang vorbehalten.
+async function intake(req: Request, body: any, staffChannel?: string): Promise<Response> {
+  const result = await createReport({ ...body, channel: body.channel === "qr" ? "qr" : "widget" }, staffChannel);
+  return reply(req, result.status, result.body);
+}
+
+// ------------------------------------------------------------------ WhatsApp
+const waVersion = () => Deno.env.get("WHATSAPP_API_VERSION") ?? "v23.0";
+
+// Sendet eine Textnachricht. Ohne Vorlage geht das nur innerhalb von 24 Stunden nach der letzten Nachricht des Empfängers.
+async function waSend(to: string, text: string): Promise<boolean> {
+  const token = Deno.env.get("WHATSAPP_ACCESS_TOKEN"), phoneId = Deno.env.get("WHATSAPP_PHONE_NUMBER_ID");
+  if (!token || !phoneId) return false;
+  try {
+    const response = await fetch(`https://graph.facebook.com/${waVersion()}/${phoneId}/messages`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ messaging_product: "whatsapp", recipient_type: "individual", to, type: "text", text: { preview_url: false, body: text.slice(0, 4000) } }),
+    });
+    if (!response.ok) console.error("whatsapp send failed:", response.status, (await response.text()).slice(0, 300));
+    return response.ok;
+  } catch (error) {
+    console.error("whatsapp send failed:", error);
+    return false;
+  }
+}
+
+// Lädt ein Bild von Meta: erst die Adresse zur Medien-ID holen, dann die Datei. Nur JPEG bis zur Grösse der Web-Fotos.
+async function waMedia(mediaId: string): Promise<string | null> {
+  const token = Deno.env.get("WHATSAPP_ACCESS_TOKEN");
+  if (!token || !/^[A-Za-z0-9_.-]{1,100}$/.test(mediaId)) return null;
+  try {
+    const auth = { Authorization: `Bearer ${token}` };
+    const meta = await fetch(`https://graph.facebook.com/${waVersion()}/${mediaId}`, { headers: auth });
+    if (!meta.ok) return null;
+    const info = await meta.json();
+    if (typeof info.url !== "string" || !/^https:\/\/[^/]+\.(fbcdn\.net|facebook\.com|fbsbx\.com|whatsapp\.net)\//.test(info.url)) return null;
+    if (info.mime_type !== "image/jpeg" || Number(info.file_size) > 1_200_000) return null;
+    const file = await fetch(info.url, { headers: auth });
+    if (!file.ok) return null;
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    if (bytes.length > 1_200_000 || bytes[0] !== 0xff || bytes[1] !== 0xd8) return null;
+    let bin = "";
+    for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+    return btoa(bin);
+  } catch (error) {
+    console.error("whatsapp media failed:", error);
+    return null;
+  }
+}
+
+const waDeps: WaDeps = {
+  claim: (id) => rpc("demo_wa_claim", { p_id: id }),
+  context: (phone) => rpc("demo_wa_context", { p_phone: phone }),
+  media: waMedia,
+  createReport: (input) => createReport({ ...input, channel: "whatsapp" }),
+  async reply(token, text) {
+    const translated = await translate(text, "Deutsch");
+    const result = await rpc("demo_tenant_reply", {
+      p_token: token,
+      p: { original: text, german: translated?.translation ?? "", language: translated?.source_language ?? null, channel: "whatsapp" },
+    });
+    return { ok: !result.error, language: translated?.source_language ?? null };
+  },
+  async attach(ticketId, photo) {
+    const path = `demo/${ticketId}/wa-${crypto.randomUUID()}.jpg`;
+    const { error } = await supabase.storage.from(BUCKET).upload(path, decodeBase64(photo), { contentType: "image/jpeg" });
+    if (error) return { error: "upload_failed" };
+    const result = await rpc("demo_wa_attach", { p_ticket: ticketId, p_path: path });
+    if (result.error) await removeFiles([path]);
+    return result;
+  },
+  async translate(text, language) {
+    if (!/^[A-Za-z-]{2,20}$/.test(language)) return null;
+    return (await translate(text, `die Sprache mit dem BCP-47-Code "${language}"`))?.translation ?? null;
+  },
+  send: waSend,
+  statusUrl(token, language) {
+    const base = (Deno.env.get("PUBLIC_SITE_URL") ?? "https://www.velox-kai.ch/demo/").replace(/\/?$/, "/");
+    const lang = (language ?? "").slice(0, 2).toLowerCase();
+    return `${base}?t=${token}${/^[a-z]{2}$/.test(lang) ? `&lang=${lang}` : ""}`;
+  },
+};
+
+// Prüfung der Adresse durch Meta beim Einrichten des Webhooks
+function waVerify(req: Request): Response {
+  const expected = Deno.env.get("WHATSAPP_VERIFY_TOKEN");
+  const query = new URL(req.url).searchParams;
+  const given = query.get("hub.verify_token") ?? "";
+  if (!expected || query.get("hub.mode") !== "subscribe" || !sameText(given, expected)) return new Response("forbidden", { status: 403 });
+  return new Response(query.get("hub.challenge") ?? "", { status: 200, headers: { "Content-Type": "text/plain" } });
+}
+
+// Zustellung von Meta: Signatur prüfen, sofort bestätigen, im Hintergrund verarbeiten (Meta wartet nur wenige Sekunden)
+async function waWebhook(req: Request, raw: string): Promise<Response> {
+  const secret = Deno.env.get("WHATSAPP_APP_SECRET");
+  if (!secret) return new Response("whatsapp not configured", { status: 503 });
+  if (!(await verifySignature(raw, req.headers.get("x-hub-signature-256"), secret))) return new Response("bad signature", { status: 401 });
+  let payload: unknown;
+  try {
+    payload = JSON.parse(raw);
+  } catch {
+    return new Response("invalid json", { status: 400 });
+  }
+  const messages = extractMessages(payload, Deno.env.get("WHATSAPP_PHONE_NUMBER_ID") ?? null);
+  const work = (async () => {
+    for (const incoming of messages) {
+      try {
+        console.log("whatsapp message:", await handleMessage(incoming, waDeps));
+      } catch (error) {
+        console.error("whatsapp message failed:", error);
+      }
+    }
+  })();
+  const runtime = (globalThis as any).EdgeRuntime;
+  if (runtime?.waitUntil) runtime.waitUntil(work);
+  else await work;
+  return new Response("ok", { status: 200 });
 }
 
 // Antwort des Mieters auf eine Rückfrage, über den Token seiner Statusseite
@@ -286,14 +416,18 @@ async function order(req: Request, action: string, body: any): Promise<Response>
   return reply(req, result.error ? 409 : 200, result);
 }
 
-function codeOk(req: Request): boolean | null {
-  const expected = Deno.env.get("DEMO_ACCESS_CODE");
-  if (!expected) return null;
-  const given = req.headers.get("x-demo-code") ?? "";
+// Vergleich ohne frühen Abbruch, damit die Antwortzeit nichts über den erwarteten Wert verrät
+function sameText(given: string, expected: string): boolean {
   if (given.length !== expected.length) return false;
   let diff = 0;
   for (let i = 0; i < expected.length; i++) diff |= given.charCodeAt(i) ^ expected.charCodeAt(i);
   return diff === 0;
+}
+
+function codeOk(req: Request): boolean | null {
+  const expected = Deno.env.get("DEMO_ACCESS_CODE");
+  if (!expected) return null;
+  return sameText(req.headers.get("x-demo-code") ?? "", expected);
 }
 
 async function backoffice(req: Request, action: string, body: any): Promise<Response> {
@@ -307,7 +441,7 @@ async function backoffice(req: Request, action: string, body: any): Promise<Resp
     const signed = await signPhotos(data.tickets.flatMap((t: any) => t.photos));
     let next = 0;
     for (const t of data.tickets) t.photos = t.photos.map(() => signed[next++]);
-    return reply(req, 200, { ...data, ai_configured: Boolean(Deno.env.get("ANTHROPIC_API_KEY")) });
+    return reply(req, 200, { ...data, ai_configured: Boolean(Deno.env.get("ANTHROPIC_API_KEY")), whatsapp_configured: Boolean(Deno.env.get("WHATSAPP_ACCESS_TOKEN") && Deno.env.get("WHATSAPP_PHONE_NUMBER_ID")) });
   }
   if (action === "purge") {
     const purged = await rpc("demo_purge", { p_all: true });
@@ -326,8 +460,10 @@ async function backoffice(req: Request, action: string, body: any): Promise<Resp
     const language = typeof body.language === "string" && /^[A-Za-z-]{2,20}$/.test(body.language) ? body.language : "";
     // Deutschsprachige Mieter erhalten die Frage unverändert
     const translated = language && !/^de/i.test(language) ? await translate(german, `die Sprache mit dem BCP-47-Code "${language}"`) : null;
-    const result = await rpc("demo_backoffice_ask", { p_ticket: body.ticket_id, p: { german, translated: translated?.translation ?? "", language } });
-    return reply(req, result.error ? 409 : 200, { ...result, translated: translated?.translation ?? null, translation_missing: Boolean(language && !/^de/i.test(language) && !translated) });
+    const { wa_to, ...result } = await rpc("demo_backoffice_ask", { p_ticket: body.ticket_id, p: { german, translated: translated?.translation ?? "", language } });
+    // Kam die Meldung per WhatsApp, geht die Frage dorthin zurück; whatsapp_sent sagt, ob Meta sie angenommen hat
+    const whatsappSent = wa_to ? await waSend(wa_to, translated?.translation ?? german) : null;
+    return reply(req, result.error ? 409 : 200, { ...result, translated: translated?.translation ?? null, translation_missing: Boolean(language && !/^de/i.test(language) && !translated), whatsapp_sent: whatsappSent });
   }
   if (action === "triage" || action === "note") {
     const result = action === "triage"
@@ -343,10 +479,20 @@ async function backoffice(req: Request, action: string, body: any): Promise<Resp
 
 Deno.serve(async (req: Request) => {
   if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: cors(req) });
+  if (req.method === "GET") return waVerify(req);
   if (req.method !== "POST") return reply(req, 405, { error: "method_not_allowed" });
+  const raw = await req.text();
+  if (req.headers.has("x-hub-signature-256")) {
+    try {
+      return await waWebhook(req, raw);
+    } catch (error) {
+      console.error("whatsapp webhook failed:", error);
+      return new Response("server error", { status: 500 });
+    }
+  }
   let body: any;
   try {
-    body = await req.json();
+    body = JSON.parse(raw);
   } catch {
     return reply(req, 400, { error: "invalid_json" });
   }

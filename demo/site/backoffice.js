@@ -32,7 +32,7 @@
     ticket_created: "Meldung eingegangen", triage_proposed: "KI-Einschätzung erstellt", triage_confirmed: "Einstufung bestätigt", triage_set: "Einstufung festgelegt",
     emergency_escalated: "Notfall erkannt", work_order_sent: "Handwerker beauftragt", work_order_scheduled: "Termin vereinbart", work_order_declined: "Auftrag abgelehnt",
     work_order_done: "Arbeit erledigt gemeldet", ticket_closed: "Meldung abgeschlossen", note_added: "Notiz hinzugefügt",
-    question_asked: "Rückfrage an den Mieter", tenant_replied: "Mieter hat geantwortet", ticket_cancelled: "Meldung storniert",
+    question_asked: "Rückfrage an den Mieter", tenant_replied: "Mieter hat geantwortet", ticket_cancelled: "Meldung storniert", photo_added: "Foto nachgereicht",
   };
   const WORK_ORDER = { sent: "wartet auf Antwort", scheduled: "Termin steht", done: "erledigt gemeldet", declined: "abgelehnt", cancelled: "storniert", accepted: "angenommen", draft: "Entwurf" };
 
@@ -458,7 +458,9 @@
             ? el("span", { class: "muted", style: "font-size:13px", text: `${m.direction === "out" ? "Gesendet als" : "Original"}${m.language ? ` (${m.language})` : ""}: ${m.original}` }) : null,
           m.direction === "in" && !m.german ? el("span", { class: "muted", style: "font-size:13px", text: "Keine Übersetzung verfügbar." }) : null)),
         t.status === "awaiting_tenant" ? el("div", { class: "note stack", style: "gap:6px" },
-          el("span", { text: "Wartet auf die Antwort des Mieters. Die Demo versendet nichts automatisch; der Mieter sieht die Frage auf seiner Statusseite." }),
+          el("span", { text: t.channel === "whatsapp"
+            ? "Wartet auf die Antwort des Mieters. Die Frage ging per WhatsApp an ihn, sofern WhatsApp eingerichtet ist; er kann dort oder auf seiner Statusseite antworten."
+            : "Wartet auf die Antwort des Mieters. Die Demo versendet nichts automatisch; der Mieter sieht die Frage auf seiner Statusseite." }),
           share(`Muster Immobilien AG: Wir haben eine Rückfrage zu Ihrer Meldung ${t.number}. Bitte antworten Sie hier: ${statusLink}`, statusLink, "Statusseite öffnen")) : null,
         canAsk ? el("form", { class: "stack", style: "gap:8px", novalidate: true, onsubmit: (e) => { e.preventDefault(); sendQuestion(t); } },
           el("label", { class: "sr", for: "q-body", text: "Neue Rückfrage an den Mieter, auf Deutsch" }),
@@ -526,7 +528,9 @@
     const { status, data } = await api(action, { ticket_id: ticketId, ...extra }).catch(() => ({ status: 0, data: {} }));
     state.busy = false;
     if (status === 200) {
-      if (action === "ask" && data.translation_missing) toast("Rückfrage gesendet, aber ohne Übersetzung: Der Mieter sieht sie auf Deutsch.", true);
+      if (action === "ask" && data.whatsapp_sent === false) toast("Rückfrage gespeichert, aber WhatsApp hat sie nicht angenommen. Der Mieter sieht sie auf seiner Statusseite.", true);
+      else if (action === "ask" && data.whatsapp_sent) toast("Rückfrage per WhatsApp gesendet.");
+      else if (action === "ask" && data.translation_missing) toast("Rückfrage gesendet, aber ohne Übersetzung: Der Mieter sieht sie auf Deutsch.", true);
       else toast(action === "dispatch" && data.contractor ? `${data.contractor} beauftragt, Kostendach ${chf(data.cost_cap_chf)}.` : DONE[action]);
     } else {
       toast(data.error === "wrong_status" ? `Das geht im Status «${STATUS[data.status] ?? data.status}» nicht mehr.`

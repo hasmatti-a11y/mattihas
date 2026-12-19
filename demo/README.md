@@ -50,11 +50,30 @@ Die Funktion nimmt Aufrufe von `https://www.velox-kai.ch` und `https://velox-kai
 - **Backoffice:** Board mit Spalten nach Stand und Bahnen nach Dringlichkeit, dazu eine Listenansicht, Suche und Filter nach Kanal. Eine Karte öffnet die Detailansicht mit Übersetzung, Fotos, Einstufung (bestätigen oder anpassen), Auftrag, internen Notizen und Verlauf. Karten lassen sich ziehen: «Neu» nach «Eingestuft», «Eingestuft» nach «Beauftragt», «Erledigt» nach «Abgeschlossen». «Anruf erfassen» legt eine Meldung mit Kanal Telefon an; daraus ergibt sich die Kennzahl «Anteil digital erfasst».
 - **Rückfrage an den Mieter:** Die Verwaltung schreibt auf Deutsch, die Frage wird in die Sprache des Mieters übersetzt und erscheint auf seiner Statusseite. Seine Antwort wird auf Deutsch übersetzt und die Meldung kehrt in den vorherigen Stand zurück. In der Demo wird der Mieter nicht benachrichtigt; das Backoffice zeigt den Link zur Statusseite.
 - **Stornieren:** aus jedem offenen Stand, mit Pflichtangabe des Grunds. Ein offener Auftrag an den Handwerker wird mit storniert; seine Auftragsseite zeigt das an.
-- **Kein Versand:** Es gehen keine SMS, E-Mails oder WhatsApp-Nachrichten hinaus, und im Notfall wird niemand alarmiert.
+- **Versand:** Ohne eingerichtetes WhatsApp (siehe unten) geht nichts automatisch hinaus. Das Backoffice bietet «Per WhatsApp senden»: WhatsApp öffnet sich mit vorbereitetem Text und Link, den Empfänger wählt man dort. Im Notfall wird niemand alarmiert.
 - **Spracheingabe:** nutzt die Spracherkennung des Browsers. Sie läuft in Chrome, Edge und Safari, nicht in Firefox, kennt kein Schweizerdeutsch und schickt den Ton an den Browser-Hersteller.
 - **Oberfläche:** in sechs Sprachen übersetzt (de, en, fr, it, pt, es). Bei den übrigen wählbaren Sprachen bleibt sie englisch; die Meldung selbst kann in jeder Sprache erfasst werden.
 - **Daten:** Text und Fotos gehen zur Einstufung an die Claude-API (Verarbeitung in den USA). Darum der Hinweis, keine echten Personendaten einzugeben.
 - **Modell:** `claude-opus-5-5` mit tiefem Aufwand. Im Vergleich an 16 Testmeldungen (`eval/haiku-vs-opus-results.json`) war `claude-haiku-5-5` rund 2,7-mal schneller und etwa 40-mal günstiger und stufte alle 16 gleich richtig ein, antwortete dem Mieter aber in 7 von 11 fremdsprachigen Fällen auf Deutsch statt in seiner Sprache. Darum bleibt Opus.
+
+## WhatsApp einrichten (optional)
+
+Der Mieter schreibt an eine WhatsApp-Nummer der Verwaltung, daraus wird eine Meldung mit Kanal «WhatsApp». Er erhält die Bestätigung in seiner Sprache mit Nummer, Tipp und Link zur Statusseite. Ein Foto mit Beschreibung wird mitgespeichert; ein Foto ohne Text hängt sich an die Meldung der letzten 30 Minuten. Rückfragen der Verwaltung gehen per WhatsApp an ihn zurück, seine Antwort landet übersetzt im Backoffice.
+
+Nötig ist die WhatsApp Business Platform (Cloud API) von Meta:
+
+1. Auf developers.facebook.com eine App vom Typ «Business» anlegen und das Produkt «WhatsApp» hinzufügen. Zum Ausprobieren stellt Meta eine Testnummer bereit; für den Betrieb braucht es eine eigene Nummer, die nicht schon in der WhatsApp-App benutzt wird.
+2. In Supabase unter Edge Functions → Secrets hinterlegen:
+   - `WHATSAPP_VERIFY_TOKEN`: frei gewählte, lange Zeichenfolge
+   - `WHATSAPP_APP_SECRET`: «App Secret» aus den Grundeinstellungen der Meta-App
+   - `WHATSAPP_ACCESS_TOKEN`: Zugriffstoken (für den Betrieb das dauerhafte Token eines Systembenutzers)
+   - `WHATSAPP_PHONE_NUMBER_ID`: «Phone number ID» der Nummer
+   - optional `WHATSAPP_API_VERSION` (Vorgabe `v23.0`; die aktuelle Version zeigt Meta im Dashboard) und `PUBLIC_SITE_URL` (Vorgabe `https://www.velox-kai.ch/demo/`)
+3. In der Meta-App unter WhatsApp → Konfiguration als Webhook eintragen: Callback-URL `https://aacnphgkakxngidvwmls.supabase.co/functions/v1/demo`, Verify Token wie oben. Danach das Feld `messages` abonnieren.
+
+Grenzen: Sprachnachrichten werden nicht ausgewertet (der Mieter wird um Text gebeten). Fotos nur als JPEG bis 1,2 MB. Freie Antworten an den Mieter sind nur innerhalb von 24 Stunden nach seiner letzten Nachricht möglich; danach verlangt Meta eine freigegebene Vorlage, die es hier noch nicht gibt. Handwerker werden nicht automatisch per WhatsApp angeschrieben, dafür gibt es den Knopf im Backoffice. Die Telefonnummer des Mieters wird mit der Meldung gespeichert und mit ihr gelöscht.
+
+Prüfen lässt sich der Ablauf ohne Meta mit `node tests/whatsapp.test.ts` (Node 22.18 oder neuer): Signatur, doppelte Zustellung, Text, Foto, Rückfrage, Notfall.
 
 ## Geprüft
 
@@ -68,4 +87,7 @@ Die Funktion nimmt Aufrufe von `https://www.velox-kai.ch` und `https://velox-kai
 
 - Backoffice im Browser mit nachgestellten Antworten: Board, Detailansicht, Einstufung anpassen, Notiz, Ziehen, Suche, Filter, Liste, Anruf erfassen, hell und dunkel, automatischer Barrierefreiheits-Test ohne Verstösse.
 
-Noch nicht geprüft: das Backoffice gegen die echte Funktion (der Zugangscode ist nur dem Betreiber bekannt), echte Geräte, die Spracheingabe.
+- Gestaltung und Bewegung (Übergänge mit Richtung, feste Aktionsleiste am Handy, wandernde Karten im Board): alle drei Seiten im Browser hell und dunkel, automatischer Barrierefreiheits-Test ohne Verstösse; bei «Bewegung reduzieren» entfallen die Animationen.
+- WhatsApp: Ablauf mit nachgestellten Zustellungen von Meta und die Datenbank-Funktionen lokal. Live: Ohne Secrets weist die Funktion Prüfung (403) und Zustellung (503) ab; über die Webseite lässt sich der Kanal WhatsApp nicht vortäuschen.
+
+Noch nicht geprüft: das Backoffice gegen die echte Funktion (der Zugangscode ist nur dem Betreiber bekannt), echte Geräte, die Spracheingabe, WhatsApp gegen Meta (Empfang, Versand, Laden von Fotos).
