@@ -230,6 +230,7 @@
       list.append(li);
     }
     list.parentElement.hidden = !(data.safety_steps ?? []).length;
+    $("em-steps").hidden = !data.is_emergency;
     $("confirmation").textContent = data.confirmation ?? "";
     $("confirmation").hidden = !data.confirmation;
     $("number").textContent = data.number;

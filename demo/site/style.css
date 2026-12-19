@@ -38,6 +38,8 @@ button { cursor: pointer; }
 .input, select.input, textarea.input { width: 100%; min-height: 46px; padding: 10px 12px; border-radius: 10px; border: 1.5px solid var(--field); background: var(--card); }
 textarea.input { resize: vertical; min-height: 110px; }
 .btn { min-height: 50px; padding: 0 18px; border: none; border-radius: 12px; background: var(--accent); color: var(--accent-ink); font-size: 16px; font-weight: 650; display: inline-flex; align-items: center; justify-content: center; gap: 10px; }
+a.btn { text-decoration: none; }
+.btn.link, a.btn.link { text-decoration: underline; }
 .btn:disabled { opacity: 0.55; cursor: default; }
 .btn.ghost { background: transparent; color: var(--ink); border: 1.5px solid var(--muted); }
 .btn.danger { background: var(--danger); }
