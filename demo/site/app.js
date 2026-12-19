@@ -19,7 +19,7 @@
 
   // Zeigt eine Ansicht und setzt den Fokus auf ihre Überschrift, damit Screenreader den Wechsel ansagen
   function show(view, focus = true) {
-    // Richtung der Bewegung: vorwärts gleitet von rechts herein, zurück von links
+    // Richtung der Bewegung: vorwärts gleitet von rechts herein, zurück von links (bei RTL gespiegelt, siehe style.css)
     const from = VIEWS.indexOf(state.view), to = VIEWS.indexOf(view);
     const stepping = from !== to && from <= 2 && to <= 2;
     $(view).classList.toggle("fwd", stepping && to > from);
@@ -77,6 +77,8 @@
   // ---------------------------------------------------------------- Sprache
   function applyLanguage() {
     document.documentElement.lang = window.T[state.lang] ? state.lang : "en";
+    // Schreibrichtung: nur wenn die Oberfläche wirklich in dieser Sprache erscheint
+    document.documentElement.dir = window.T[state.lang] && (window.RTL ?? []).includes(state.lang) ? "rtl" : "ltr";
     for (const el of document.querySelectorAll("[data-t]")) el.textContent = t(el.dataset.t);
     $("mic-label").textContent = state.recording ? t("stop") : t("speak");
     renderRooms();
@@ -359,6 +361,7 @@
       const who = document.createElement("small");
       who.textContent = m.direction === "out" ? t("admin") : t("you");
       const text = document.createElement("span");
+      text.dir = "auto"; // Nachricht kann in einer anderen Schrift sein als die Oberfläche
       text.textContent = m.text;
       b.append(who, text);
       return b;
@@ -382,8 +385,9 @@
       if (i === 2 && status.contractor && reached >= 2) detail = status.contractor;
       if (i === 3 && status.scheduled_start && reached >= 3) {
         const start = new Date(status.scheduled_start), end = new Date(status.scheduled_end);
-        const hm = (d) => d.toLocaleTimeString(state.lang, { hour: "2-digit", minute: "2-digit" });
-        detail = `${start.toLocaleDateString(state.lang, { weekday: "short", day: "numeric", month: "short" })}, ${hm(start)}–${hm(end)}`;
+        const locale = state.lang === "sr" ? "sr-Latn" : state.lang; // Serbisch hier in lateinischer Schrift
+        const hm = (d) => d.toLocaleTimeString(locale, { hour: "2-digit", minute: "2-digit" });
+        detail = `${start.toLocaleDateString(locale, { weekday: "short", day: "numeric", month: "short" })}, ${hm(start)}–${hm(end)}`;
       }
       text.textContent = detail ? `${label}: ${detail}` : label;
       row.append(dot, text);

@@ -23,9 +23,12 @@
   .ring { width: 52px; height: 52px; border-radius: 50%; border: 4px solid var(--line); border-top-color: var(--accent); animation: spin 0.9s linear infinite; }
   .msg { display: flex; flex-direction: column; gap: 3px; padding: 11px 13px; border-radius: 14px; max-width: 92%; }
   .msg small { color: var(--muted); font-size: 12px; }
-  .msg.them { align-self: flex-start; background: var(--tint); color: var(--tint-ink); border-bottom-left-radius: 4px; }
-  .msg.me { align-self: flex-end; background: var(--card); border: 1px solid var(--line); border-bottom-right-radius: 4px; }
+  .msg.them { align-self: flex-start; background: var(--tint); color: var(--tint-ink); border-end-start-radius: 4px; }
+  .msg.me { align-self: flex-end; background: var(--card); border: 1px solid var(--line); border-end-end-radius: 4px; }
   .msg { animation: rise 0.4s var(--ease) both; }
+  /* Nummern, Adresse und deutscher Text bleiben LTR, stehen bei RTL aber am Zeilenanfang rechts */
+  [dir="rtl"] main [dir="ltr"] { text-align: right; }
+  [dir="rtl"] select.input[dir="ltr"] { padding-inline: 40px 14px; }
   .number { font-size: 26px; font-weight: 700; font-variant-numeric: tabular-nums; letter-spacing: 0.01em; }
 </style>
 </head>
@@ -100,11 +103,11 @@
       </div>
       <div class="field">
         <label class="label" for="unit" data-t="unit"></label>
-        <select id="unit" class="input">
+        <select id="unit" class="input" dir="ltr">
           <option value="">–</option>
           <option>EG</option><option>1. OG links</option><option>1. OG rechts</option><option>2. OG links</option><option>2. OG rechts</option><option>3. OG links</option><option>3. OG rechts</option>
         </select>
-        <span class="small muted">Musterweg 12, 8400 Winterthur</span>
+        <span class="small muted" dir="ltr">Musterweg 12, 8400 Winterthur</span>
       </div>
       <div class="field">
         <label class="label" for="name" data-t="name"></label>
@@ -143,10 +146,10 @@
     </div>
     <div class="card stack" style="gap:4px">
       <span class="label muted" data-t="number"></span>
-      <span id="number" class="number"></span>
+      <span id="number" class="number" dir="ltr"></span>
     </div>
     <div id="tip-box" class="note stack" style="gap:4px" hidden><strong data-t="tip"></strong><span id="tip"></span></div>
-    <div id="german-box" class="card stack" style="gap:4px" hidden><span class="label muted" data-t="german"></span><span id="german" lang="de"></span></div>
+    <div id="german-box" class="card stack" style="gap:4px" hidden><span class="label muted" data-t="german"></span><span id="german" lang="de" dir="ltr"></span></div>
     <p id="ai-missing" class="note warn small" hidden data-t="aiMissing"></p>
     <a id="status-link" class="btn ghost" href="#" data-t="seeStatus"></a>
     <button type="button" class="btn link" id="again" data-t="again"></button>
@@ -160,7 +163,7 @@
 
   <section id="view-status" class="view stack" hidden>
     <h1 tabindex="-1" data-t="statusTitle"></h1>
-    <div class="card stack" style="gap:4px"><span id="st-number" class="label"></span><span id="st-title" lang="de"></span></div>
+    <div class="card stack" style="gap:4px"><span id="st-number" class="label" dir="ltr"></span><span id="st-title" lang="de" dir="ltr"></span></div>
     <p id="st-cancelled" class="note warn" hidden data-t="cancelled"></p>
     <div id="st-question" class="stack" hidden>
       <h2 data-t="qTitle"></h2>
