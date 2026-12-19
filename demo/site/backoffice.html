@@ -5,40 +5,151 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Backoffice Meldungen – Demo</title>
 <meta name="robots" content="noindex">
+<meta name="theme-color" content="#f4f5f2" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#101514" media="(prefers-color-scheme: dark)">
 <link rel="stylesheet" href="style.css">
 <style>
+  /* Layout: Kopfzeile, Kennzahlen, Filter, dann Board oder Liste; die Detailansicht fährt von rechts ein */
+  :root { --urgent: #c2540f; --normal: #a8730f; --low: #70807c; --col: 204px; --drawer: 540px; }
+  @media (prefers-color-scheme: dark) { :root { --urgent: #f0935a; --normal: #e0b455; --low: #8d9a97; } }
   body { font-size: 14px; }
-  main { max-width: 1360px; margin: 0 auto; padding: 20px 24px 40px; }
-  .gate { max-width: 420px; margin: 60px auto; }
-  .cols { display: flex; flex-wrap: wrap; gap: 20px; align-items: flex-start; }
-  .list { flex: 1 1 340px; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
-  .detail { flex: 999 1 560px; min-width: 0; }
-  .row { text-align: left; display: flex; gap: 12px; padding: 12px 14px; border-radius: 12px; border: 1.5px solid var(--line); background: var(--card); width: 100%; }
-  .row[aria-pressed="true"] { border-color: var(--accent); }
-  .stripe { width: 5px; border-radius: 3px; flex-shrink: 0; background: #c98a1b; }
-  .stripe.emergency { background: var(--danger); } .stripe.low { background: var(--field); } .stripe.urgent { background: #d9661f; }
-  .row-main { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
-  .row-title { font-weight: 650; }
-  .pills { display: flex; flex-wrap: wrap; gap: 6px; }
-  .two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
-  @media (max-width: 640px) { .two { grid-template-columns: minmax(0, 1fr); } }
-  .kv { display: flex; flex-wrap: wrap; gap: 4px 12px; padding: 9px 0; border-top: 1px solid var(--line); }
-  .kv b { width: 130px; flex-shrink: 0; }
-  .kv span { flex: 1 1 240px; }
-  .photos { display: flex; flex-wrap: wrap; gap: 8px; }
-  .photos img { width: 150px; height: 112px; object-fit: cover; border-radius: 8px; border: 1px solid var(--line); display: block; }
-  .tiles { display: flex; flex-wrap: wrap; gap: 16px; }
-  .big { font-size: 30px; line-height: 1.1; font-weight: 650; font-variant-numeric: tabular-nums; }
+  main { padding: 18px 24px 48px; }
+  .gate { max-width: 420px; margin: 72px auto; box-shadow: var(--shadow); }
+
+  .top { position: sticky; top: 0; z-index: 20; gap: 12px; padding: 10px 24px; }
+  .top .brand { flex: 0 1 auto; }
+  .seg { display: inline-flex; padding: 3px; border-radius: 11px; background: var(--grey); }
+  .seg button { min-height: 38px; padding: 0 14px; border: none; border-radius: 8px; background: transparent; color: var(--muted); font-size: 14px; font-weight: 650; }
+  .seg button[aria-pressed="true"] { background: var(--card); color: var(--ink); box-shadow: 0 1px 2px rgba(0, 0, 0, 0.12); }
+  .search { flex: 1 1 200px; max-width: 340px; min-height: 44px; padding: 8px 12px; border-radius: 11px; border: 1.5px solid var(--line); background: var(--ground); color: var(--ink); }
+  .spacer { flex: 1 1 0; }
+
+  .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px; }
+  .kpi { display: flex; flex-direction: column; gap: 2px; padding: 14px 16px; border-radius: 14px; background: var(--card); border: 1px solid var(--line); }
+  .kpi b { font-size: 30px; line-height: 1.1; font-weight: 680; font-variant-numeric: tabular-nums; letter-spacing: -0.01em; }
+  .kpi span { color: var(--muted); font-size: 13px; }
+  .kpi.attn b { color: var(--danger-ink); }
+  .share { display: flex; height: 8px; border-radius: 4px; overflow: hidden; background: var(--line); margin-top: 6px; }
+  .share i { display: block; background: var(--accent); }
+
+  .filters { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .fchip { min-height: 36px; padding: 0 12px; border-radius: 999px; border: 1.5px solid var(--line); background: var(--card); color: var(--ink); font-size: 13px; font-weight: 600; }
+  .fchip[aria-pressed="true"] { background: var(--ink); border-color: var(--ink); color: var(--ground); }
+
+  /* Board */
+  .board-wrap { overflow-x: auto; border-radius: 16px; border: 1px solid var(--line); background: var(--card); }
+  .board { min-width: calc(var(--col) * 6 + 5 * 10px + 24px); }
+  .cols { display: grid; grid-template-columns: repeat(6, minmax(var(--col), 1fr)); gap: 10px; padding: 0 12px; }
+  .colhead { position: sticky; top: 0; z-index: 2; padding-top: 12px; padding-bottom: 10px; background: var(--card); border-bottom: 1px solid var(--line); }
+  .colhead div { display: flex; align-items: baseline; gap: 8px; font-size: 12px; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); }
+  .colhead div span { font-variant-numeric: tabular-nums; font-weight: 600; }
+  .lanehead { display: flex; align-items: center; gap: 10px; width: 100%; padding: 10px 14px; border: none; border-bottom: 1px solid var(--line); background: var(--ground); color: var(--ink); font-size: 13px; font-weight: 700; text-align: left; }
+  .lanehead .sw { width: 10px; height: 10px; border-radius: 3px; }
+  .lanehead .n { color: var(--muted); font-weight: 600; font-variant-numeric: tabular-nums; }
+  .lanehead svg { margin-left: auto; transition: transform 0.15s ease; }
+  .lanehead[aria-expanded="false"] svg { transform: rotate(-90deg); }
+  .lane { padding-top: 10px; padding-bottom: 14px; border-bottom: 1px solid var(--line); }
+  .cell { display: flex; flex-direction: column; gap: 8px; min-height: 56px; padding: 4px; border-radius: 12px; border: 1.5px dashed transparent; transition: background 0.12s ease, border-color 0.12s ease; }
+  .cell.can { border-color: var(--accent); background: var(--tint); }
+  .cell.over { background: var(--accent); border-style: solid; }
+  .cell.over .tk { opacity: 0.7; }
+
+  .tk { position: relative; display: flex; flex-direction: column; gap: 6px; width: 100%; padding: 10px 11px 10px 14px; border-radius: 11px; border: 1px solid var(--line); background: var(--ground); color: var(--ink); text-align: left; font-size: 13px; overflow: hidden; transition: box-shadow 0.12s ease, transform 0.12s ease, border-color 0.12s ease; }
+  .tk::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 4px; background: var(--lane, var(--normal)); }
+  .tk:hover { box-shadow: var(--shadow); border-color: var(--field); }
+  .tk[aria-current="true"] { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent); }
+  .tk.dragging { opacity: 0.4; }
+  .tk-title { font-weight: 650; font-size: 13.5px; line-height: 1.3; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .tk-sub { color: var(--muted); font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .tk-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; }
+  .tag { display: inline-flex; align-items: center; gap: 4px; padding: 2px 7px; border-radius: 6px; background: var(--card); border: 1px solid var(--line); font-size: 11.5px; font-weight: 600; color: var(--ink); white-space: nowrap; }
+  .tag.todo { background: var(--warn-tint); border-color: transparent; color: var(--warn-ink); }
+  .tag.em { background: var(--danger-tint); border-color: transparent; color: var(--danger-tint-ink); }
+  .age { margin-left: auto; color: var(--muted); font-size: 11.5px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .empty { padding: 40px 20px; text-align: center; color: var(--muted); }
+
+  /* Liste */
+  .table-wrap { overflow-x: auto; border-radius: 16px; border: 1px solid var(--line); background: var(--card); }
+  table { width: 100%; border-collapse: collapse; min-width: 760px; }
+  th { text-align: left; padding: 11px 14px; font-size: 12px; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); border-bottom: 1px solid var(--line); white-space: nowrap; }
+  td { padding: 0; border-bottom: 1px solid var(--line); vertical-align: middle; }
+  tr:last-child td { border-bottom: none; }
+  td > span, td > button { display: block; padding: 11px 14px; }
+  td button { width: 100%; border: none; background: transparent; color: var(--ink); text-align: left; font-weight: 650; }
+  tbody tr:hover { background: var(--ground); }
+  tr[aria-current="true"] { background: var(--tint); }
+  .num { font-variant-numeric: tabular-nums; white-space: nowrap; color: var(--muted); }
+
+  /* Detailansicht */
+  .scrim { position: fixed; inset: 0; z-index: 30; background: rgba(10, 16, 15, 0.38); animation: fade 0.18s ease both; }
+  .drawer { position: fixed; top: 0; right: 0; bottom: 0; z-index: 31; width: min(var(--drawer), 100vw); display: flex; flex-direction: column; background: var(--card); border-left: 1px solid var(--line); box-shadow: -12px 0 40px rgba(10, 16, 15, 0.18); animation: slide 0.22s ease both; }
+  @keyframes slide { from { transform: translateX(28px); opacity: 0; } to { transform: none; opacity: 1; } }
+  @keyframes fade { from { opacity: 0; } to { opacity: 1; } }
+  .d-head { display: flex; gap: 12px; align-items: flex-start; padding: 18px 20px 14px; border-bottom: 1px solid var(--line); }
+  .d-head h2 { font-size: 20px; line-height: 1.2; flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
+  .d-head h2:focus { outline: none; }
+  .icon-btn { width: 44px; height: 44px; flex-shrink: 0; border: none; border-radius: 11px; background: var(--grey); color: var(--ink); display: grid; place-items: center; }
+  .d-body { flex: 1 1 auto; overflow-y: auto; padding: 18px 20px 28px; display: flex; flex-direction: column; gap: 18px; }
+  .d-foot { padding: 14px 20px; border-top: 1px solid var(--line); display: flex; flex-wrap: wrap; gap: 8px; align-items: center; background: var(--card); }
+  .sec { display: flex; flex-direction: column; gap: 8px; }
+  .sec > h3 { margin: 0; font-size: 12px; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); display: flex; align-items: center; gap: 8px; }
+  .sec > h3 button { margin-left: auto; }
+  .two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+  @media (max-width: 520px) { .two { grid-template-columns: minmax(0, 1fr); } }
   .text { font-size: 15px; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .box { border: 1px solid var(--line); border-radius: 12px; padding: 2px 14px; }
+  .kv { display: flex; gap: 12px; padding: 9px 0; border-top: 1px solid var(--line); }
+  .kv:first-child { border-top: none; }
+  .kv b { width: 118px; flex-shrink: 0; font-weight: 600; color: var(--muted); }
+  .kv span { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
+  .photos { display: flex; flex-wrap: wrap; gap: 8px; }
+  .photos a { display: block; border-radius: 10px; overflow: hidden; border: 1px solid var(--line); }
+  .photos img { width: 132px; height: 99px; object-fit: cover; display: block; }
+  .flow { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 4px; }
+  .flow span { display: flex; flex-direction: column; gap: 5px; font-size: 11px; font-weight: 600; color: var(--muted); }
+  .flow span::before { content: ""; height: 5px; border-radius: 3px; background: var(--line); }
+  .flow span.on { color: var(--ink); }
+  .flow span.on::before { background: var(--accent); }
+  .form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; padding: 14px; border-radius: 12px; background: var(--ground); }
+  .form .full { grid-column: 1 / -1; }
+  .form .input { min-height: 44px; padding: 8px 11px; font-size: 14px; }
+  .check { display: flex; align-items: center; gap: 10px; min-height: 44px; font-weight: 600; }
+  .check input { width: 20px; height: 20px; accent-color: var(--danger); }
+  .tl { display: flex; flex-direction: column; }
+  .tl div { position: relative; display: flex; flex-direction: column; gap: 1px; padding: 0 0 14px 20px; }
+  .tl div::before { content: ""; position: absolute; left: 4px; top: 6px; width: 8px; height: 8px; border-radius: 4px; background: var(--field); }
+  .tl div::after { content: ""; position: absolute; left: 7.5px; top: 16px; bottom: 0; width: 1px; background: var(--line); }
+  .tl div:last-child::after { display: none; }
+  .tl div.agent::before { background: var(--accent); }
+  .tl small { color: var(--muted); font-size: 12px; }
+  .noteitem { padding: 10px 12px; border-radius: 10px; background: var(--warn-tint); color: var(--warn-ink); }
+  .noteitem small { display: block; opacity: 0.8; font-size: 12px; margin-top: 2px; }
+
+  dialog { width: min(520px, calc(100vw - 32px)); padding: 0; border: 1px solid var(--line); border-radius: 18px; background: var(--card); color: var(--ink); box-shadow: 0 24px 60px rgba(10, 16, 15, 0.3); }
+  dialog::backdrop { background: rgba(10, 16, 15, 0.45); }
+  dialog form { display: flex; flex-direction: column; gap: 14px; padding: 22px; }
+  .toast { position: fixed; left: 50%; bottom: 24px; z-index: 50; transform: translateX(-50%); max-width: calc(100vw - 32px); padding: 12px 16px; border-radius: 12px; background: var(--ink); color: var(--ground); font-weight: 600; box-shadow: var(--shadow); animation: fade 0.18s ease both; }
+  .toast.bad { background: var(--danger); color: #fff; }
+  @media (max-width: 720px) { main { padding: 14px 14px 40px; } .top { padding: 10px 14px; } .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; } .kpi { padding: 11px 12px; } .kpi b { font-size: 24px; } .kpi span { font-size: 12px; } }
 </style>
 </head>
 <body>
-<header class="bar">
-  <div class="logo" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11l9-7 9 7"/><path d="M5 10v10h14V10"/></svg></div>
-  <div class="brand">Muster Immobilien AG <span class="muted" style="font-weight:400">· Meldungen</span></div>
+<header class="bar top">
+  <div class="logo" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11l9-7 9 7"/><path d="M5 10v10h14V10"/></svg></div>
+  <div class="brand">Muster Immobilien AG</div>
   <span class="pill warn">Demo</span>
-  <button type="button" class="btn ghost small" id="purge" hidden>Demo-Daten löschen</button>
-  <button type="button" class="btn ghost small" id="logout" hidden>Abmelden</button>
+  <div id="tools" style="display:contents" hidden>
+    <div class="seg" role="group" aria-label="Ansicht">
+      <button type="button" id="v-board" aria-pressed="true">Board</button>
+      <button type="button" id="v-list" aria-pressed="false">Liste</button>
+    </div>
+    <label class="sr" for="q">Meldungen durchsuchen</label>
+    <input id="q" class="search" type="search" placeholder="Suchen: Titel, Nummer, Wohnung" autocomplete="off">
+    <span class="spacer"></span>
+    <button type="button" class="btn small" id="capture">Anruf erfassen</button>
+    <button type="button" class="btn ghost small" id="purge">Demo-Daten löschen</button>
+    <button type="button" class="btn ghost small" id="logout">Abmelden</button>
+  </div>
 </header>
 
 <main>
@@ -50,20 +161,66 @@
     <p id="gate-error" class="note danger" role="alert" hidden></p>
   </form>
 
-  <div id="app" class="stack" style="gap:20px" hidden>
+  <div id="app" class="stack" style="gap:16px" hidden>
+    <h1 class="sr">Meldungen</h1>
     <p id="ai-off" class="note warn" hidden>Der Claude-Schlüssel ist in Supabase noch nicht hinterlegt. Meldungen kommen an, aber ohne Übersetzung und Einstufung.</p>
-    <div class="tiles">
-      <div class="card stack" style="gap:4px;flex:1 1 220px"><span class="label muted">Meldungen in der Demo</span><span class="big" id="k-total">0</span></div>
-      <div class="card stack" style="gap:4px;flex:1 1 220px"><span class="label muted">Offen, nicht eingestuft</span><span class="big" id="k-new">0</span></div>
-      <div class="card stack" style="gap:4px;flex:2 1 320px"><span class="label muted">Eingang nach Kanal</span><span id="k-channels" class="pills"></span></div>
-    </div>
-    <div class="cols">
-      <div class="list" id="list" aria-label="Meldungen"></div>
-      <div class="detail card stack" id="detail"></div>
-    </div>
-    <p class="small muted">Die Liste aktualisiert sich alle fünf Sekunden. Aufträge werden in der Demo nicht versendet.</p>
+    <section class="kpis" aria-label="Kennzahlen">
+      <div class="kpi"><span>Anteil digital erfasst</span><b id="k-share">–</b><div class="share" aria-hidden="true"><i id="k-share-bar" style="width:0"></i></div><span id="k-share-sub"></span></div>
+      <div class="kpi" id="k-todo-tile"><span>Wartet auf Sie</span><b id="k-todo">0</b><span>einstufen, beauftragen, abschliessen</span></div>
+      <div class="kpi" id="k-em-tile"><span>Offene Notfälle</span><b id="k-em">0</b><span>noch nicht erledigt</span></div>
+      <div class="kpi"><span>Beim Handwerker</span><b id="k-out">0</b><span>beauftragt oder Termin steht</span></div>
+    </section>
+    <div class="filters" role="group" aria-label="Filter nach Kanal" id="filters"></div>
+
+    <section id="board-view" aria-label="Board">
+      <div class="board-wrap"><div class="board" id="board"></div></div>
+      <p class="small muted" style="margin-top:10px">Karte anklicken für Details. Ziehen geht auch: von «Neu» nach «Eingestuft» bestätigt die Einstufung, nach «Beauftragt» beauftragt den Handwerker, von «Erledigt» nach «Abgeschlossen» schliesst ab.</p>
+    </section>
+    <section id="list-view" aria-label="Liste" hidden>
+      <div class="table-wrap"><table>
+        <thead><tr><th scope="col">Nr.</th><th scope="col">Meldung</th><th scope="col">Dringlichkeit</th><th scope="col">Status</th><th scope="col">Kanal</th><th scope="col">Wohnung</th><th scope="col">Eingang</th></tr></thead>
+        <tbody id="rows"></tbody>
+      </table></div>
+    </section>
+    <p class="small muted">Aktualisiert sich alle fünf Sekunden. In der Demo wird nichts versendet.</p>
   </div>
 </main>
+
+<div id="scrim" class="scrim" hidden></div>
+<aside id="drawer" class="drawer" aria-labelledby="d-title" hidden>
+  <div class="d-head">
+    <div class="stack" style="gap:6px;flex:1 1 auto;min-width:0">
+      <span class="small muted" id="d-meta"></span>
+      <h2 id="d-title" tabindex="-1"></h2>
+      <div class="tk-foot" id="d-tags"></div>
+    </div>
+    <button type="button" class="icon-btn" id="d-close" aria-label="Details schliessen"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+  </div>
+  <div class="d-body" id="d-body"></div>
+  <div class="d-foot" id="d-foot"></div>
+</aside>
+
+<dialog id="capture-dialog" aria-labelledby="cap-title">
+  <form id="capture-form" novalidate>
+    <h2 id="cap-title">Anruf erfassen</h2>
+    <p class="muted">Für Meldungen, die per Telefon oder am Schalter kommen. Sie zählen als nicht digital und laufen danach gleich weiter.</p>
+    <div class="field"><label class="label" for="cap-text">Was meldet der Mieter?</label><textarea id="cap-text" class="input" maxlength="2000" required style="min-height:110px"></textarea></div>
+    <div class="two">
+      <div class="field"><label class="label" for="cap-unit">Wohnung</label>
+        <select id="cap-unit" class="input"><option value="">–</option><option>EG</option><option>1. OG links</option><option>1. OG rechts</option><option>2. OG links</option><option>2. OG rechts</option><option>3. OG links</option><option>3. OG rechts</option></select></div>
+      <div class="field"><label class="label" for="cap-room">Raum</label><input id="cap-room" class="input" type="text" maxlength="40" autocomplete="off"></div>
+    </div>
+    <div class="field"><label class="label" for="cap-name">Name des Mieters (freiwillig)</label><input id="cap-name" class="input" type="text" maxlength="80" autocomplete="off"></div>
+    <label class="check"><input type="checkbox" id="cap-em"> Das ist ein Notfall</label>
+    <p id="cap-error" class="note danger" role="alert" hidden></p>
+    <div style="display:flex;gap:8px;justify-content:flex-end">
+      <button type="button" class="btn ghost small" id="cap-cancel">Abbrechen</button>
+      <button type="submit" class="btn small" id="cap-send">Meldung anlegen</button>
+    </div>
+  </form>
+</dialog>
+
+<div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
 
 <script src="config.js"></script>
 <script src="backoffice.js"></script>

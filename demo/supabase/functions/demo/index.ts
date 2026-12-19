@@ -1,6 +1,6 @@
 // Edge Function "demo": öffentliche Demo der Schadensmeldung.
 // Aktionen: intake, status (offen, begrenzt), order, order_respond (über den Token des Auftrags)
-// sowie list, confirm, dispatch, close, purge (mit Zugangscode).
+// sowie list, confirm, triage, note, capture, dispatch, close, purge (mit Zugangscode).
 // Secrets: ANTHROPIC_API_KEY, DEMO_ACCESS_CODE. Optional: ALLOWED_ORIGINS (kommagetrennt).
 import Anthropic from "npm:@anthropic-ai/sdk@1.23.0";
 import { jsonSchemaOutputFormat } from "npm:@anthropic-ai/sdk@1.23.0/helpers/json-schema";
@@ -131,7 +131,8 @@ async function removeFiles(paths: string[]): Promise<void> {
   if (paths.length > 0) await supabase.storage.from(BUCKET).remove(paths);
 }
 
-async function intake(req: Request, body: any): Promise<Response> {
+// staffChannel: vom Backoffice erfasste Meldung (z. B. ein Anruf); sie wird immer angelegt
+async function intake(req: Request, body: any, staffChannel?: string): Promise<Response> {
   const text = typeof body.text === "string" ? body.text.trim() : "";
   if (text.length < 3) return reply(req, 400, { error: "text_missing" });
   if (text.length > MAX_TEXT) return reply(req, 400, { error: "text_too_long" });
@@ -158,7 +159,7 @@ async function intake(req: Request, body: any): Promise<Response> {
     aiError = true;
     console.error("triage failed:", error instanceof Anthropic.APIError ? `${error.status} ${error.message}` : error);
   }
-  if (ai && ai.is_damage_report === false && !emergencyHint) {
+  if (ai && ai.is_damage_report === false && !emergencyHint && !staffChannel) {
     return reply(req, 200, { accepted: false, message: ai.tenant_confirmation ?? "" });
   }
 
@@ -174,7 +175,7 @@ async function intake(req: Request, body: any): Promise<Response> {
   const created = await rpc("demo_create_ticket", {
     p: {
       id, text, room, unit_label: body.unit_label ?? null, reporter_name: body.reporter_name ?? null,
-      channel: body.channel === "qr" ? "qr" : "widget", emergency_hint: emergencyHint, ai, photos: stored,
+      channel: staffChannel ?? (body.channel === "qr" ? "qr" : "widget"), emergency_hint: emergencyHint, ai, photos: stored,
     },
   });
   if (created.error) {
@@ -265,7 +266,14 @@ async function backoffice(req: Request, action: string, body: any): Promise<Resp
     await removeFiles(purged.paths ?? []);
     return reply(req, 200, { deleted: purged.deleted });
   }
+  if (action === "capture") return await intake(req, body, "phone_manual");
   if (typeof body.ticket_id !== "string" || !/^[0-9a-f-]{36}$/i.test(body.ticket_id)) return reply(req, 400, { error: "ticket_id_missing" });
+  if (action === "triage" || action === "note") {
+    const result = action === "triage"
+      ? await rpc("demo_backoffice_triage", { p_ticket: body.ticket_id, p: body.values ?? {} })
+      : await rpc("demo_backoffice_note", { p_ticket: body.ticket_id, p_body: typeof body.body === "string" ? body.body : "" });
+    return reply(req, result.error ? 409 : 200, result);
+  }
   const fn = { confirm: "demo_backoffice_confirm", dispatch: "demo_backoffice_dispatch", close: "demo_backoffice_close" }[action];
   if (!fn) return reply(req, 400, { error: "unknown_action" });
   const result = await rpc(fn, { p_ticket: body.ticket_id });
@@ -294,6 +302,9 @@ Deno.serve(async (req: Request) => {
         return await order(req, body.action, body);
       case "list":
       case "confirm":
+      case "triage":
+      case "note":
+      case "capture":
       case "dispatch":
       case "close":
       case "purge":

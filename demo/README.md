@@ -47,6 +47,7 @@ Die Funktion nimmt Aufrufe von `https://www.velox-kai.ch` und `https://velox-kai
 - **Offen und begrenzt:** höchstens 30 Meldungen pro Stunde, Text bis 2000 Zeichen, drei Fotos.
 - **Löschung:** Meldungen und Fotos werden nach 7 Tagen entfernt, jeweils beim Eingang der nächsten Meldung. Im Backoffice löscht «Demo-Daten löschen» alles sofort.
 - **Ablauf bis zum Abschluss:** Meldung → Einstufung bestätigen → Handwerker beauftragen → Handwerker nimmt an und wählt einen Termin → meldet die Arbeit als erledigt (Rapport, Betrag, Foto) → Verwaltung schliesst ab. Lehnt der Handwerker ab, schlägt das Backoffice den nächsten Partner vor. Liegt der Betrag über dem Kostendach, verlangt das Backoffice eine Freigabe.
+- **Backoffice:** Board mit Spalten nach Stand und Bahnen nach Dringlichkeit, dazu eine Listenansicht, Suche und Filter nach Kanal. Eine Karte öffnet die Detailansicht mit Übersetzung, Fotos, Einstufung (bestätigen oder anpassen), Auftrag, internen Notizen und Verlauf. Karten lassen sich ziehen: «Neu» nach «Eingestuft», «Eingestuft» nach «Beauftragt», «Erledigt» nach «Abgeschlossen». «Anruf erfassen» legt eine Meldung mit Kanal Telefon an; daraus ergibt sich die Kennzahl «Anteil digital erfasst».
 - **Kein Versand:** Es gehen keine SMS, E-Mails oder WhatsApp-Nachrichten hinaus, und im Notfall wird niemand alarmiert.
 - **Spracheingabe:** nutzt die Spracherkennung des Browsers. Sie läuft in Chrome, Edge und Safari, nicht in Firefox, kennt kein Schweizerdeutsch und schickt den Ton an den Browser-Hersteller.
 - **Oberfläche:** in sechs Sprachen übersetzt (de, en, fr, it, pt, es). Bei den übrigen wählbaren Sprachen bleibt sie englisch; die Meldung selbst kann in jeder Sprache erfasst werden.
@@ -62,5 +63,7 @@ Die Funktion nimmt Aufrufe von `https://www.velox-kai.ch` und `https://velox-kai
 
 - Mit Claude-Schlüssel: Übersetzung, Einstufung und Notfall-Erkennung an echten Meldungen in mehreren Sprachen.
 - Handwerker-Seite im Browser gegen die echte Funktion: Auftrag ansehen, Termin wählen, Abschluss mit Betrag und Foto melden; die Statusseite des Mieters zeigt Termin und Abschluss.
+
+- Backoffice im Browser mit nachgestellten Antworten: Board, Detailansicht, Einstufung anpassen, Notiz, Ziehen, Suche, Filter, Liste, Anruf erfassen, hell und dunkel, automatischer Barrierefreiheits-Test ohne Verstösse.
 
 Noch nicht geprüft: das Backoffice gegen die echte Funktion (der Zugangscode ist nur dem Betreiber bekannt), echte Geräte, die Spracheingabe.
