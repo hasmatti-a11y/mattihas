@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Notfall übernehmen – Demo</title>
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#f3f4f1" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0e1312" media="(prefers-color-scheme: dark)">
+<link rel="stylesheet" href="style.css">
+<style>
+  main { max-width: 520px; margin: 0 auto; padding: 26px 20px 44px; }
+  .facts { display: flex; flex-direction: column; padding: 4px 16px; margin: 0; }
+  .fact { display: flex; gap: 12px; padding: 11px 0; border-top: 1px solid var(--line); }
+  .fact:first-child { border-top: none; }
+  .fact dt { width: 96px; flex-shrink: 0; font-size: 13px; font-weight: 650; color: var(--muted); }
+  .fact dd { margin: 0; flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
+  .text { white-space: pre-wrap; overflow-wrap: anywhere; }
+</style>
+</head>
+<body>
+<header class="bar">
+  <div class="logo" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11l9-7 9 7"/><path d="M5 10v10h14V10"/></svg></div>
+  <div class="brand">Pikett</div>
+  <span class="pill danger">Notfall</span>
+</header>
+<main>
+  <section id="view-loading" class="view stack"><p class="muted" role="status">Notfall wird geladen …</p></section>
+  <section id="view-missing" class="view stack" hidden>
+    <h1 tabindex="-1">Notfall nicht gefunden</h1>
+    <p class="muted">Der Link ist ungültig oder die Meldung wurde gelöscht.</p>
+  </section>
+  <section id="view-alarm" class="view stack stagger" hidden>
+    <div class="stack" style="gap:8px">
+      <span class="small muted">Notfall <span id="a-number"></span>, Alarm an <span id="a-contact"></span></span>
+      <h1 tabindex="-1" id="a-title"></h1>
+    </div>
+    <p id="a-state" class="note" role="status" hidden></p>
+    <dl class="card facts" id="a-facts"></dl>
+    <div class="note danger stack" style="gap:4px"><strong>Meldung</strong><span id="a-text" class="text"></span></div>
+    <p id="a-error" class="note danger" role="alert" hidden>Das hat nicht geklappt. Bitte prüfen Sie die Verbindung und versuchen Sie es nochmals.</p>
+    <button type="button" class="btn danger" id="take">Ich übernehme den Notfall</button>
+    <p class="small muted" id="a-hint">Ohne Bestätigung wird nach einigen Minuten die nächste Person der Pikett-Liste alarmiert.</p>
+  </section>
+</main>
+<script src="config.js"></script>
+<script>
+// Seite für die Pikett-Person: Notfall ansehen und mit einem Tipp übernehmen. Der Link gehört zu genau diesem Alarm.
+(() => {
+  const $ = (id) => document.getElementById(id);
+  const token = new URLSearchParams(location.search).get("e") ?? "";
+  const show = (view) => {
+    for (const id of ["view-loading", "view-missing", "view-alarm"]) $(id).hidden = id !== view;
+    $(view).querySelector("h1")?.focus({ preventScroll: true });
+  };
+  async function api(action) {
+    const response = await fetch(window.PILOT_API, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action, token }) });
+    return response.ok ? response.json() : null;
+  }
+  function render(a) {
+    $("a-number").textContent = a.number;
+    $("a-contact").textContent = a.contact;
+    $("a-title").textContent = a.title ?? "Notfall";
+    $("a-text").textContent = a.text ?? "";
+    const facts = $("a-facts");
+    facts.replaceChildren();
+    const rows = [["Ort", a.address], ["Wohnung", [a.unit, a.room].filter(Boolean).join(", ")], ["Gemeldet von", a.reporter_name],
+      ["Eingang", new Date(a.created_at).toLocaleString("de-CH", { weekday: "short", day: "numeric", month: "numeric", hour: "2-digit", minute: "2-digit" })]];
+    for (const [label, value] of rows) {
+      if (!value) continue;
+      const row = document.createElement("div");
+      row.className = "fact";
+      const dt = document.createElement("dt"); dt.textContent = label;
+      const dd = document.createElement("dd"); dd.textContent = value;
+      row.append(dt, dd);
+      facts.append(row);
+    }
+    // Wer zuerst bestätigt, hat den Notfall; alle anderen sehen das
+    const mine = Boolean(a.acknowledged_at), other = !mine && a.taken_by;
+    $("a-state").hidden = !(mine || other);
+    $("a-state").className = mine ? "note ok" : "note warn";
+    $("a-state").textContent = mine ? "Sie haben den Notfall übernommen. Die Verwaltung sieht das im Verlauf der Meldung." : other ? `${a.taken_by} hat den Notfall bereits übernommen.` : "";
+    $("take").hidden = mine || Boolean(other);
+    $("a-hint").hidden = mine || Boolean(other);
+  }
+  async function load(action = "alarm") {
+    const data = /^[0-9a-f]{32}$/.test(token) ? await api(action).catch(() => undefined) : null;
+    if (data === undefined) { $("a-error").hidden = false; $("take").disabled = false; return; }
+    if (!data) return show("view-missing");
+    render(data);
+    if ($("view-alarm").hidden) show("view-alarm");
+    else if (action === "alarm_ack") $("a-state").focus?.();
+  }
+  $("take").addEventListener("click", () => {
+    $("take").disabled = true;
+    $("a-error").hidden = true;
+    load("alarm_ack");
+  });
+  load();
+})();
+</script>
+</body>
+</html>

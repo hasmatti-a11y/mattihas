@@ -1,0 +1,158 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>QR-Aushang erstellen – Demo</title>
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#f3f4f1" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0e1312" media="(prefers-color-scheme: dark)">
+<link rel="stylesheet" href="style.css">
+<style>
+  /* ---------- Bildschirm: Formular links, Vorschau rechts ---------- */
+  main { max-width: 1180px; margin: 0 auto; padding: 26px 20px 44px; display: grid; gap: 24px; grid-template-columns: minmax(0, 1fr); }
+  @media (min-width: 940px) { main { grid-template-columns: 380px minmax(0, 1fr); align-items: start; } }
+  .panel { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+  fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
+  legend { padding: 0; margin-bottom: 8px; }
+  .hint { font-size: 13px; color: var(--muted); }
+  .checks { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 4px 10px; }
+  .check { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 4px 6px; border-radius: 10px; font-size: 15px; cursor: pointer; }
+  .check input { width: 22px; height: 22px; margin: 0; accent-color: var(--accent); flex-shrink: 0; }
+  .check:hover { background: var(--tint); color: var(--tint-ink); }
+  .seg { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .seg label { position: relative; display: flex; align-items: center; justify-content: center; min-height: 50px; padding: 6px 10px; border-radius: 14px; border: 1.5px solid var(--line); background: var(--card); font-weight: 600; font-size: 15px; text-align: center; cursor: pointer; }
+  .seg input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+  .seg label:has(input:checked) { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+  .seg label:has(input:focus-visible) { outline: 3px solid var(--accent); outline-offset: 2px; }
+  .preview { min-width: 0; display: flex; flex-direction: column; gap: 10px; }
+  /* Das Blatt hat immer echte A4-Masse und wird am Bildschirm nur verkleinert dargestellt */
+  .stage { --s: 0.5; width: 100%; height: calc(297mm * var(--s)); overflow: hidden; border-radius: 6px; box-shadow: var(--shadow); background: #fff; }
+  .scaler { width: 210mm; height: 297mm; transform: scale(var(--s)); transform-origin: 0 0; }
+
+  /* ---------- Das Blatt: immer schwarz auf weiss, auch im Dunkelmodus ---------- */
+  .sheet { width: 210mm; height: 297mm; overflow: hidden; background: #fff; color: #000; font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", Arial, sans-serif; line-height: 1.25; }
+  .sheet p, .sheet h2 { margin: 0; }
+  .sheet svg { display: block; width: 100%; height: auto; }
+  .url { font-family: ui-monospace, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace; overflow-wrap: anywhere; }
+
+  /* Aushang A4 */
+  .poster { padding: 13mm 14mm 12mm; display: flex; flex-direction: column; justify-content: space-between; gap: 4mm; text-align: center; }
+  .p-org { font-size: 17pt; font-weight: 700; padding-bottom: 3mm; border-bottom: 0.6mm solid #000; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+  .p-head { font-size: 60pt; line-height: 1; font-weight: 800; letter-spacing: -0.02em; white-space: nowrap; color: #000; }
+  .p-lead { font-size: 14.5pt; margin-top: 4mm !important; text-wrap: balance; }
+  .p-codes { display: flex; align-items: center; justify-content: center; gap: 9mm; }
+  .p-main { width: 98mm; flex-shrink: 0; }
+  .p-codes.with-wa .p-main { width: 92mm; }
+  .p-main .url { font-size: 10pt; margin-top: 1mm; }
+  .p-wa { width: 62mm; display: flex; flex-direction: column; align-items: center; gap: 1.5mm; padding: 4mm 3mm; border: 0.4mm solid #000; border-radius: 3mm; }
+  .p-wa .t { font-size: 13pt; }
+  .p-wa .n { font-size: 15pt; font-weight: 700; white-space: nowrap; }
+  .p-wa .q { width: 44mm; }
+  .p-langs { display: grid; grid-template-columns: 1fr 1fr; gap: 1.8mm 6mm; text-align: start; font-size: 11pt; line-height: 1.3; }
+  /* Eine einzelne letzte Zeile steht mittig über beide Spalten */
+  .p-langs p:last-child:nth-child(odd) { grid-column: 1 / -1; text-align: center; }
+  .p-langs.few { grid-template-columns: 1fr; text-align: center; font-size: 13pt; }
+  .p-langs p { overflow-wrap: anywhere; }
+  .p-langs p[dir="rtl"] { font-size: 1.12em; }
+  .p-em { font-size: 15pt; font-weight: 700; padding: 3mm 4mm; border: 0.8mm solid #000; border-radius: 2mm; }
+  .p-addr { font-size: 11.5pt; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+
+  /* Kleber: 2 × 4 Stück zu 105 × 74 mm, feine Schnittlinien zwischen den Feldern */
+  .stickers { display: grid; grid-template-columns: 105mm 105mm; grid-template-rows: repeat(4, 74mm); align-content: start; }
+  .st { width: 105mm; height: 74mm; padding: 5mm 7mm 5mm; overflow: hidden; display: flex; flex-direction: column; justify-content: space-between; gap: 1.5mm; }
+  .st:nth-child(odd) { border-right: 0.15mm dashed #777; }
+  .st:nth-child(-n+6) { border-bottom: 0.15mm dashed #777; }
+  .st-top { display: flex; align-items: center; gap: 3mm; min-height: 0; }
+  .st-qr { width: 49mm; flex-shrink: 0; margin-left: -1mm; }
+  .st-txt { min-width: 0; display: flex; flex-direction: column; gap: 1.6mm; }
+  .st-org { font-size: 7.5pt; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
+  .st-head { font-size: 20pt; line-height: 1.05; font-weight: 800; letter-spacing: -0.015em; }
+  .st-lead { font-size: 9pt; }
+  .st-wa { font-size: 8.5pt; margin-top: 1mm !important; }
+  .st-wa b { display: block; font-size: 10.5pt; white-space: nowrap; }
+  .st-langs { font-size: 7.5pt; text-align: center; line-height: 1.3; text-wrap: balance; }
+  .st .url { font-size: 6.5pt; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+  /* ---------- Druck: nur das gewählte Blatt, genau eine A4-Seite, immer hell ---------- */
+  @page { size: A4; margin: 0; }
+  @media print {
+    :root { color-scheme: light; }
+    html, body { height: auto; background: #fff !important; color: #000; }
+    .bar, .panel, .preview > :not(.stage) { display: none !important; }
+    main { display: block; max-width: none; margin: 0; padding: 0; }
+    .stage { height: auto; overflow: visible; border-radius: 0; box-shadow: none; }
+    .scaler { transform: none; height: auto; }
+    .sheet { break-inside: avoid; break-after: avoid; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  }
+</style>
+</head>
+<body>
+<header class="bar">
+  <div class="logo" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11l9-7 9 7"/><path d="M5 10v10h14V10"/></svg></div>
+  <div class="brand">QR-Aushang</div>
+</header>
+
+<main>
+  <!-- Eingaben: am Bildschirm sichtbar, im Druck ausgeblendet -->
+  <form id="form" class="panel" novalidate>
+    <div class="stack" style="gap:8px">
+      <h1>QR-Aushang erstellen</h1>
+      <p class="muted">Ein Aushang fürs Treppenhaus und Kleber für die Briefkästen. Der QR-Code führt Ihre Mieterinnen und Mieter direkt zum Meldeformular.</p>
+    </div>
+
+    <fieldset>
+      <legend class="label">Vorlage</legend>
+      <div class="seg">
+        <label><input type="radio" name="layout" value="aushang" checked>Aushang A4</label>
+        <label><input type="radio" name="layout" value="kleber">Kleber (8 Stück)</label>
+      </div>
+    </fieldset>
+
+    <div class="field">
+      <label class="label" for="org">Verwaltung</label>
+      <input class="input" id="org" name="org" type="text" autocomplete="organization" maxlength="120">
+    </div>
+    <div class="field">
+      <label class="label" for="addr">Adresse der Liegenschaft</label>
+      <input class="input" id="addr" name="addr" type="text" autocomplete="off" maxlength="160">
+    </div>
+    <div class="field">
+      <label class="label" for="p">Liegenschafts-Code (optional)</label>
+      <input class="input" id="p" name="p" type="text" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="40" aria-describedby="p-hint">
+      <span class="hint" id="p-hint">Wird im QR-Code mitgegeben, damit die Meldung der Liegenschaft zugeordnet wird.</span>
+    </div>
+    <div class="field">
+      <label class="label" for="wa">WhatsApp-Nummer (optional)</label>
+      <input class="input" id="wa" name="wa" type="tel" inputmode="tel" autocomplete="off" placeholder="+41 79 123 45 67" aria-describedby="wa-hint">
+      <span class="hint" id="wa-hint">Im internationalen Format, zum Beispiel +41 79 123 45 67. Leer lassen, wenn kein WhatsApp angeboten wird.</span>
+    </div>
+    <div class="field">
+      <label class="label" for="base">Adresse des Meldeformulars</label>
+      <input class="input" id="base" name="base" type="url" inputmode="url" autocomplete="off" spellcheck="false" aria-describedby="base-hint">
+      <span class="hint" id="base-hint">Je kürzer die Adresse, desto gröber und besser lesbar wird der QR-Code.</span>
+    </div>
+
+    <fieldset>
+      <legend class="label">Sprachen auf dem Aushang</legend>
+      <div class="checks" id="langs"></div>
+    </fieldset>
+
+    <p class="note warn small" id="warn" role="status" hidden></p>
+
+    <button type="button" class="btn" id="print">Drucken / als PDF speichern</button>
+    <p class="hint">Im Druckdialog «Tatsächliche Grösse» (100 %) und «Ränder: keine» wählen, damit die Masse stimmen. Die Kleber passen auf A4-Etikettenbogen mit 8 Etiketten zu 105 × 74 mm.</p>
+    <p class="note small">Die Übersetzungen sind bewusst einfach gehalten und noch nicht von Muttersprachlern geprüft.</p>
+  </form>
+
+  <section class="preview" aria-labelledby="pv-title">
+    <h2 id="pv-title">Vorschau</h2>
+    <p class="hint" id="pv-info" role="status"></p>
+    <div class="stage" id="stage"><div class="scaler"><div id="sheet"></div></div></div>
+  </section>
+</main>
+
+<script src="qr.js"></script>
+<script src="aushang.js"></script>
+</body>
+</html>

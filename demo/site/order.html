@@ -1,0 +1,135 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Auftrag – Demo</title>
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#f3f4f1" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0e1312" media="(prefers-color-scheme: dark)">
+<link rel="stylesheet" href="style.css">
+<style>
+  main { max-width: 520px; margin: 0 auto; padding: 26px 20px 44px; overflow-x: clip; }
+  .facts { display: flex; flex-direction: column; padding: 4px 16px; }
+  .fact { display: flex; gap: 12px; padding: 11px 0; border-top: 1px solid var(--line); }
+  .fact:first-child { border-top: none; }
+  .fact dt { width: 100px; flex-shrink: 0; font-size: 13px; font-weight: 650; color: var(--muted); }
+  .fact dd { margin: 0; flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
+  .photos { display: flex; flex-wrap: wrap; gap: 8px; }
+  .photos img { width: 150px; height: 112px; object-fit: cover; border-radius: 14px; border: 1px solid var(--line); display: block; box-shadow: var(--shadow-sm); }
+  .slot { min-height: 60px; padding: 0 16px; border-radius: 16px; border: 1.5px solid var(--line); box-shadow: var(--shadow-sm); transition: transform 0.2s var(--ease), background 0.18s ease, border-color 0.18s ease, color 0.18s ease; background: var(--card); color: var(--ink); display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: 16px; font-weight: 650; text-align: left; width: 100%; }
+  .slot:active { transform: scale(0.98); }
+  .slot span:last-child { font-weight: 500; white-space: nowrap; }
+  .slot[aria-checked="true"] { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+  .text { white-space: pre-wrap; overflow-wrap: anywhere; }
+</style>
+</head>
+<body>
+<header class="bar">
+  <div class="logo" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11l9-7 9 7"/><path d="M5 10v10h14V10"/></svg></div>
+  <div class="brand">Muster Immobilien AG</div>
+  <span class="pill warn">Demo</span>
+</header>
+
+<main>
+  <section id="view-loading" class="view stack"><p class="muted" role="status">Auftrag wird geladen …</p></section>
+
+  <section id="view-missing" class="view stack" hidden>
+    <h1 tabindex="-1">Auftrag nicht gefunden</h1>
+    <p class="muted">Der Link ist ungültig oder der Auftrag wurde gelöscht. Bitte wenden Sie sich an die Verwaltung.</p>
+  </section>
+
+  <!-- Auftrag ansehen -->
+  <section id="view-offer" class="view stack stagger" hidden>
+    <div class="stack" style="gap:8px">
+      <span class="small muted">Neuer Auftrag <span id="o-number"></span> für <span id="o-contractor"></span></span>
+      <h1 tabindex="-1" id="o-title"></h1>
+      <span id="o-emergency" class="pill danger" style="align-self:flex-start" hidden>Notfall</span>
+    </div>
+    <dl class="card facts" id="o-facts" style="margin:0"></dl>
+    <div class="note stack" style="gap:4px"><strong>Beschreibung</strong><span id="o-text" class="text"></span></div>
+    <div class="photos" id="o-photos"></div>
+    <p id="offer-error" class="note danger" role="alert" hidden></p>
+    <button type="button" class="btn" id="accept">Annehmen und Termin wählen</button>
+    <button type="button" class="btn ghost" id="decline">Ablehnen</button>
+    <p class="small muted">Kein Login und keine App. Dieser Link gehört zu genau diesem Auftrag.</p>
+  </section>
+
+  <!-- Termin wählen -->
+  <section id="view-slots" class="view stack" hidden>
+    <h1 tabindex="-1">Wann können Sie?</h1>
+    <p class="muted" id="slot-hint">Wählen Sie ein Zeitfenster. Mieter und Verwaltung sehen den Termin sofort.</p>
+    <div class="stack" style="gap:8px" id="slots" role="radiogroup" aria-labelledby="slot-hint"></div>
+    <p id="slot-error" class="note danger" role="alert" hidden></p>
+    <div class="row2 actions">
+      <button type="button" class="btn ghost" id="slots-back">Zurück</button>
+      <button type="button" class="btn" id="slots-confirm">Termin bestätigen</button>
+    </div>
+  </section>
+
+  <!-- Termin steht -->
+  <section id="view-scheduled" class="view stack stagger" hidden>
+    <div class="okmark" aria-hidden="true"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></div>
+    <h1 tabindex="-1">Termin steht</h1>
+    <div class="card stack" style="gap:4px">
+      <strong id="s-when"></strong>
+      <span id="s-where"></span>
+      <span class="small muted" id="s-title"></span>
+    </div>
+    <p class="muted">Mieter und Verwaltung sind informiert. Kostendach: <span id="s-cap"></span>.</p>
+    <button type="button" class="btn" id="to-report">Arbeit erledigt melden</button>
+  </section>
+
+  <!-- Abschluss melden -->
+  <form id="view-report" class="view stack" novalidate hidden>
+    <h1 tabindex="-1">Arbeit abschliessen</h1>
+    <div class="field">
+      <label class="label" for="note">Was wurde gemacht?</label>
+      <textarea id="note" class="input" maxlength="1000" style="min-height:96px" aria-describedby="report-error"></textarea>
+    </div>
+    <div class="field">
+      <label class="label" for="amount">Betrag in CHF</label>
+      <input id="amount" class="input" type="text" inputmode="decimal" autocomplete="off" aria-describedby="amount-hint">
+      <span class="small muted" id="amount-hint"></span>
+    </div>
+    <div class="field">
+      <span class="label">Foto nachher (freiwillig)</span>
+      <div class="thumbs" id="thumbs">
+        <label class="addphoto" id="addphoto" tabindex="0">
+          <svg aria-hidden="true" width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg>
+          <input id="file" type="file" accept="image/*" hidden>
+          <span class="sr">Foto hinzufügen</span>
+        </label>
+      </div>
+    </div>
+    <p id="report-error" class="note danger" role="alert" hidden></p>
+    <div class="row2 actions">
+      <button type="button" class="btn ghost" id="report-back">Zurück</button>
+      <button type="submit" class="btn" id="report-send">Abschluss senden</button>
+    </div>
+  </form>
+
+  <!-- Erledigt -->
+  <section id="view-done" class="view stack stagger" hidden>
+    <div class="okmark" aria-hidden="true"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></div>
+    <h1 tabindex="-1">Auftrag abgeschlossen</h1>
+    <p class="muted">Die Verwaltung hat Ihren Rapport erhalten.</p>
+    <dl class="card facts" id="d-facts" style="margin:0"></dl>
+    <p id="d-over" class="note warn" hidden>Der Betrag liegt über dem Kostendach. Die Verwaltung prüft die Freigabe.</p>
+  </section>
+
+  <section id="view-cancelled" class="view stack" hidden>
+    <h1 tabindex="-1">Auftrag storniert</h1>
+    <p class="muted">Die Verwaltung hat diesen Auftrag zurückgezogen. Sie müssen nichts weiter tun.</p>
+  </section>
+
+  <section id="view-declined" class="view stack" hidden>
+    <h1 tabindex="-1">Auftrag abgelehnt</h1>
+    <p class="muted">Danke für die schnelle Antwort. Die Verwaltung fragt einen anderen Partner an.</p>
+  </section>
+</main>
+
+<script src="config.js"></script>
+<script src="order.js"></script>
+</body>
+</html>
