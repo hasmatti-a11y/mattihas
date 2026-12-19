@@ -12,7 +12,14 @@
     return { ok: response.ok, status: response.status, data: await response.json().catch(() => ({})) };
   }
 
+  // Schritte gleiten in ihrer Richtung herein: vorwärts von rechts, zurück von links
+  const FLOW = ["view-offer", "view-slots", "view-scheduled", "view-report", "view-done"];
+  let current = "view-loading";
   function show(view) {
+    const from = FLOW.indexOf(current), to = FLOW.indexOf(view);
+    $(view).classList.toggle("fwd", from >= 0 && to > from);
+    $(view).classList.toggle("back", to >= 0 && from > to);
+    current = view;
     for (const id of VIEWS) $(id).hidden = id !== view;
     window.scrollTo(0, 0);
     $(view).querySelector("h1")?.focus({ preventScroll: true });

@@ -5,25 +5,22 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Auftrag – Demo</title>
 <meta name="robots" content="noindex">
-<meta name="theme-color" content="#f4f5f2" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#101514" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#f3f4f1" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0e1312" media="(prefers-color-scheme: dark)">
 <link rel="stylesheet" href="style.css">
 <style>
-  main { max-width: 520px; margin: 0 auto; padding: 22px 20px 44px; }
-  .view { animation: enter 0.22s ease both; }
-  @keyframes enter { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+  main { max-width: 520px; margin: 0 auto; padding: 26px 20px 44px; overflow-x: clip; }
   .facts { display: flex; flex-direction: column; padding: 4px 16px; }
   .fact { display: flex; gap: 12px; padding: 11px 0; border-top: 1px solid var(--line); }
   .fact:first-child { border-top: none; }
   .fact dt { width: 100px; flex-shrink: 0; font-size: 13px; font-weight: 650; color: var(--muted); }
   .fact dd { margin: 0; flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
   .photos { display: flex; flex-wrap: wrap; gap: 8px; }
-  .photos img { width: 150px; height: 112px; object-fit: cover; border-radius: 10px; border: 1px solid var(--line); display: block; }
-  .slot { min-height: 58px; padding: 0 16px; border-radius: 14px; border: 1.5px solid var(--field); background: var(--card); color: var(--ink); display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: 16px; font-weight: 650; text-align: left; width: 100%; }
+  .photos img { width: 150px; height: 112px; object-fit: cover; border-radius: 14px; border: 1px solid var(--line); display: block; box-shadow: var(--shadow-sm); }
+  .slot { min-height: 60px; padding: 0 16px; border-radius: 16px; border: 1.5px solid var(--line); box-shadow: var(--shadow-sm); transition: transform 0.2s var(--ease), background 0.18s ease, border-color 0.18s ease, color 0.18s ease; background: var(--card); color: var(--ink); display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: 16px; font-weight: 650; text-align: left; width: 100%; }
+  .slot:active { transform: scale(0.98); }
   .slot span:last-child { font-weight: 500; white-space: nowrap; }
   .slot[aria-checked="true"] { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
-  .okmark { width: 52px; height: 52px; border-radius: 26px; background: var(--ok); display: grid; place-items: center; }
-  .row2 { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); gap: 10px; }
   .text { white-space: pre-wrap; overflow-wrap: anywhere; }
 </style>
 </head>
@@ -43,7 +40,7 @@
   </section>
 
   <!-- Auftrag ansehen -->
-  <section id="view-offer" class="view stack" hidden>
+  <section id="view-offer" class="view stack stagger" hidden>
     <div class="stack" style="gap:8px">
       <span class="small muted">Neuer Auftrag <span id="o-number"></span> für <span id="o-contractor"></span></span>
       <h1 tabindex="-1" id="o-title"></h1>
@@ -64,14 +61,14 @@
     <p class="muted" id="slot-hint">Wählen Sie ein Zeitfenster. Mieter und Verwaltung sehen den Termin sofort.</p>
     <div class="stack" style="gap:8px" id="slots" role="radiogroup" aria-labelledby="slot-hint"></div>
     <p id="slot-error" class="note danger" role="alert" hidden></p>
-    <div class="row2">
+    <div class="row2 actions">
       <button type="button" class="btn ghost" id="slots-back">Zurück</button>
       <button type="button" class="btn" id="slots-confirm">Termin bestätigen</button>
     </div>
   </section>
 
   <!-- Termin steht -->
-  <section id="view-scheduled" class="view stack" hidden>
+  <section id="view-scheduled" class="view stack stagger" hidden>
     <div class="okmark" aria-hidden="true"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></div>
     <h1 tabindex="-1">Termin steht</h1>
     <div class="card stack" style="gap:4px">
@@ -106,14 +103,14 @@
       </div>
     </div>
     <p id="report-error" class="note danger" role="alert" hidden></p>
-    <div class="row2">
+    <div class="row2 actions">
       <button type="button" class="btn ghost" id="report-back">Zurück</button>
       <button type="submit" class="btn" id="report-send">Abschluss senden</button>
     </div>
   </form>
 
   <!-- Erledigt -->
-  <section id="view-done" class="view stack" hidden>
+  <section id="view-done" class="view stack stagger" hidden>
     <div class="okmark" aria-hidden="true"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></div>
     <h1 tabindex="-1">Auftrag abgeschlossen</h1>
     <p class="muted">Die Verwaltung hat Ihren Rapport erhalten.</p>

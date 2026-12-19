@@ -19,8 +19,14 @@
 
   // Zeigt eine Ansicht und setzt den Fokus auf ihre Überschrift, damit Screenreader den Wechsel ansagen
   function show(view, focus = true) {
+    // Richtung der Bewegung: vorwärts gleitet von rechts herein, zurück von links
+    const from = VIEWS.indexOf(state.view), to = VIEWS.indexOf(view);
+    const stepping = from !== to && from <= 2 && to <= 2;
+    $(view).classList.toggle("fwd", stepping && to > from);
+    $(view).classList.toggle("back", stepping && to < from);
     state.view = view;
     for (const id of VIEWS) $(id).hidden = id !== view;
+    if (view === "view-what") grow();
     const inForm = view === "view-what" || view === "view-where";
     $("form").hidden = !inForm;
     if (inForm) {
@@ -34,6 +40,13 @@
       const heading = [...$(view).querySelectorAll("h1")].find((h) => h.offsetParent !== null);
       heading?.focus({ preventScroll: true });
     }
+  }
+
+  // Textfeld wächst mit dem Inhalt, damit nichts im Feld gescrollt werden muss
+  function grow() {
+    const el = $("text");
+    el.style.height = "auto";
+    el.style.height = `${Math.min(Math.max(el.scrollHeight + 3, 132), 360)}px`;
   }
 
   // ------------------------------------------------------------- Entwurf
@@ -188,6 +201,7 @@
       let said = "";
       for (const result of event.results) said += result[0].transcript;
       $("text").value = (before ? before + " " : "") + said.trim();
+      grow();
       saveDraft();
     };
     rec.onend = () => setRecording(false);
@@ -429,7 +443,7 @@
   $("where-back").addEventListener("click", () => show("view-what"));
   for (const id of ["text", "name"]) $(id).addEventListener("input", saveDraft);
   $("unit").addEventListener("change", saveDraft);
-  $("text").addEventListener("input", () => { $("text-error").hidden = true; $("text").removeAttribute("aria-invalid"); });
+  $("text").addEventListener("input", () => { grow(); $("text-error").hidden = true; $("text").removeAttribute("aria-invalid"); });
   $("file").addEventListener("change", (e) => {
     addFiles([...e.target.files]);
     e.target.value = "";
