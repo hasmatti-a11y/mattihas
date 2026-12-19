@@ -32,12 +32,13 @@
     ticket_created: "Meldung eingegangen", triage_proposed: "KI-Einschätzung erstellt", triage_confirmed: "Einstufung bestätigt", triage_set: "Einstufung festgelegt",
     emergency_escalated: "Notfall erkannt", work_order_sent: "Handwerker beauftragt", work_order_scheduled: "Termin vereinbart", work_order_declined: "Auftrag abgelehnt",
     work_order_done: "Arbeit erledigt gemeldet", ticket_closed: "Meldung abgeschlossen", note_added: "Notiz hinzugefügt",
+    question_asked: "Rückfrage an den Mieter", tenant_replied: "Mieter hat geantwortet", ticket_cancelled: "Meldung storniert",
   };
   const WORK_ORDER = { sent: "wartet auf Antwort", scheduled: "Termin steht", done: "erledigt gemeldet", declined: "abgelehnt", cancelled: "storniert", accepted: "angenommen", draft: "Entwurf" };
 
   const state = {
     code: "", tickets: [], channels: {}, aiConfigured: true, snapshot: "",
-    view: "board", query: "", channel: "", collapsed: new Set(), selected: null, editing: false, lastFocus: null, timer: null, busy: false, drag: null,
+    view: "board", query: "", channel: "", collapsed: new Set(), selected: null, editing: false, cancelling: false, lastFocus: null, timer: null, busy: false, drag: null,
   };
   try { state.view = localStorage.getItem("backoffice-ansicht") === "list" ? "list" : "board"; } catch { /* ohne Speicher: Board */ }
 
@@ -72,6 +73,8 @@
     return (t.triage_confirmed ? t.urgency : t.triage?.urgency ?? t.urgency) || "normal";
   }
   const columnOf = (t) => COLUMNS.find((c) => c.statuses.includes(t.status)) ?? COLUMNS[0];
+  // Hat der Mieter auf eine Rückfrage geantwortet, ohne dass seither etwas geschah?
+  const answered = (t) => (t.status === "new" || t.status === "triaged") && t.thread?.length > 0 && t.thread[t.thread.length - 1].direction === "in";
   // Braucht die Meldung jetzt eine Handlung der Verwaltung?
   const needsYou = (t) => t.status === "new" || t.status === "triaged" || t.status === "done" || Boolean(t.pending_approval);
 
@@ -152,6 +155,9 @@
       line ? el("span", { class: "tk-sub", text: line }) : null,
       el("span", { class: "tk-foot" },
         t.is_emergency ? tag("Notfall", "em") : null,
+        t.status === "awaiting_tenant" ? tag("Rückfrage offen") : null,
+        t.status === "cancelled" ? tag("storniert") : null,
+        answered(t) ? tag("Antwort da", "todo") : null,
         needsYou(t) ? tag(t.pending_approval ? "Freigabe" : t.status === "new" ? "einstufen" : t.status === "triaged" ? "beauftragen" : "abschliessen", "todo") : null,
         tag(CHANNEL[t.channel] ?? t.channel),
         t.source_language && !/^de/i.test(t.source_language) ? tag(t.source_language.slice(0, 2).toUpperCase()) : null,
@@ -271,6 +277,7 @@
   function openDrawer(id, opener) {
     state.selected = id;
     state.editing = false;
+    state.cancelling = false;
     state.lastFocus = opener ?? document.activeElement;
     renderDrawer();
     $("drawer").hidden = false;
@@ -283,6 +290,7 @@
     const id = state.selected;
     state.selected = null;
     state.editing = false;
+    state.cancelling = false;
     $("drawer").hidden = true;
     $("scrim").hidden = true;
     renderMain();
@@ -329,6 +337,7 @@
     const body = $("d-body");
     const scrollTop = body.scrollTop;
     const draft = $("n-body")?.value ?? "";
+    const askDraft = $("q-body")?.value ?? "";
     body.replaceChildren();
 
     body.append(el("div", { class: "flow", role: "img", "aria-label": `Stand: ${col.label}` },
@@ -382,6 +391,28 @@
       body.append(order);
     }
 
+    // Gespräch mit dem Mieter: Rückfragen und Antworten
+    const canAsk = t.status === "new" || t.status === "triaged";
+    if (t.thread.length > 0 || canAsk) {
+      const foreign = t.source_language && !/^de/i.test(t.source_language);
+      const statusLink = new URL(`index.html?t=${t.public_token}`, location.href).href;
+      body.append(el("section", { class: "sec" }, el("h3", { text: "Rückfragen an den Mieter" }),
+        t.thread.map((m) => el("div", { class: m.direction === "out" ? "msg out" : "msg in" },
+          el("small", { text: `${m.direction === "out" ? "Verwaltung" : "Mieter"} · ${dateTime(m.created_at)}` }),
+          el("span", { class: "text", style: "font-size:14px", text: m.german ?? m.original }),
+          m.german && m.original && m.german.trim() !== m.original.trim()
+            ? el("span", { class: "muted", style: "font-size:13px", text: `${m.direction === "out" ? "Gesendet als" : "Original"}${m.language ? ` (${m.language})` : ""}: ${m.original}` }) : null,
+          m.direction === "in" && !m.german ? el("span", { class: "muted", style: "font-size:13px", text: "Keine Übersetzung verfügbar." }) : null)),
+        t.status === "awaiting_tenant" ? el("div", { class: "note stack", style: "gap:6px" },
+          el("span", { text: "Wartet auf die Antwort des Mieters. Demo: Es wird nichts versendet; der Mieter sieht die Frage auf seiner Statusseite." }),
+          el("a", { href: statusLink, target: "_blank", rel: "noopener", style: "font-weight:650;color:inherit;overflow-wrap:anywhere", text: "Statusseite des Mieters öffnen" })) : null,
+        canAsk ? el("form", { class: "stack", style: "gap:8px", novalidate: true, onsubmit: (e) => { e.preventDefault(); sendQuestion(t); } },
+          el("label", { class: "sr", for: "q-body", text: "Neue Rückfrage an den Mieter, auf Deutsch" }),
+          el("textarea", { id: "q-body", class: "input", maxlength: "1000", placeholder: foreign ? `Frage auf Deutsch schreiben. Sie wird für den Mieter übersetzt (${t.source_language}).` : "Frage an den Mieter", style: "min-height:64px;font-size:14px" }),
+          el("button", { type: "submit", class: "btn ghost small", style: "align-self:flex-start", id: "q-send", text: "Rückfrage senden" })) : null));
+      if (askDraft && $("q-body")) $("q-body").value = askDraft;
+    }
+
     // Notizen
     body.append(el("section", { class: "sec" }, el("h3", { text: "Interne Notizen" }),
       t.notes.map((n) => el("div", { class: "noteitem" }, el("span", { class: "text", style: "font-size:14px", text: n.body }), el("small", { text: `${n.author ?? ""} · ${dateTime(n.created_at)}` }))),
@@ -410,11 +441,30 @@
     if (t.status === "dispatched") foot.append(el("span", { class: "muted", text: "Wartet auf die Antwort des Handwerkers." }));
     if (t.status === "scheduled") foot.append(el("span", { class: "muted", text: "Termin steht. Der Handwerker meldet den Abschluss." }));
     if (t.status === "closed") foot.append(el("span", { class: "muted", text: "Diese Meldung ist abgeschlossen." }));
+    if (t.status === "awaiting_tenant") foot.append(el("span", { class: "muted", text: "Wartet auf die Antwort des Mieters." }));
+    if (t.status === "cancelled") {
+      const why = [...t.events].reverse().find((e) => e.type === "ticket_cancelled")?.reason;
+      foot.append(el("span", { class: "muted", text: `Storniert${why ? `: ${why}` : "."}` }));
+    }
+    if (["new", "triaged", "awaiting_tenant", "dispatched", "scheduled"].includes(t.status)) {
+      if (state.cancelling) {
+        foot.append(el("form", { class: "stack", style: "gap:8px;flex:1 1 100%", novalidate: true, onsubmit: (e) => { e.preventDefault(); confirmCancel(t.id); } },
+          el("label", { class: "label", for: "c-reason", text: "Grund für die Stornierung" }),
+          el("input", { id: "c-reason", class: "input", type: "text", maxlength: "500", autocomplete: "off", placeholder: "z. B. Mieter hat es selbst behoben" }),
+          t.work_order && ["sent", "scheduled"].includes(t.work_order.status) ? el("span", { class: "small muted", text: `Der Auftrag an ${t.work_order.contractor} wird mit storniert.` }) : null,
+          el("p", { id: "c-error", class: "note danger", role: "alert", hidden: true }),
+          el("div", { style: "display:flex;gap:8px;justify-content:flex-end" },
+            el("button", { type: "button", class: "btn ghost small", onclick: () => { state.cancelling = false; renderDrawer(); }, text: "Doch nicht" }),
+            el("button", { type: "submit", class: "btn danger small", text: "Meldung stornieren" }))));
+      } else {
+        foot.append(el("button", { type: "button", class: "btn ghost small", style: "margin-left:auto", onclick: () => { state.cancelling = true; renderDrawer(); $("c-reason")?.focus(); }, text: "Stornieren" }));
+      }
+    }
     foot.hidden = foot.children.length === 0;
   }
 
   // ------------------------------------------------------------ Aktionen
-  const DONE = { confirm: "Einstufung bestätigt.", dispatch: "Handwerker beauftragt.", close: "Meldung abgeschlossen.", triage: "Einstufung gespeichert.", note: "Notiz gespeichert." };
+  const DONE = { confirm: "Einstufung bestätigt.", dispatch: "Handwerker beauftragt.", close: "Meldung abgeschlossen.", triage: "Einstufung gespeichert.", note: "Notiz gespeichert.", cancel: "Meldung storniert.", ask: "Rückfrage gesendet." };
 
   async function act(action, ticketId, extra = {}) {
     if (state.busy) return false;
@@ -422,7 +472,8 @@
     const { status, data } = await api(action, { ticket_id: ticketId, ...extra }).catch(() => ({ status: 0, data: {} }));
     state.busy = false;
     if (status === 200) {
-      toast(action === "dispatch" && data.contractor ? `${data.contractor} beauftragt, Kostendach ${chf(data.cost_cap_chf)}.` : DONE[action]);
+      if (action === "ask" && data.translation_missing) toast("Rückfrage gesendet, aber ohne Übersetzung: Der Mieter sieht sie auf Deutsch.", true);
+      else toast(action === "dispatch" && data.contractor ? `${data.contractor} beauftragt, Kostendach ${chf(data.cost_cap_chf)}.` : DONE[action]);
     } else {
       toast(data.error === "wrong_status" ? `Das geht im Status «${STATUS[data.status] ?? data.status}» nicht mehr.`
         : data.error === "no_triage" ? "Ohne Einstufung geht das nicht. Bitte zuerst einstufen."
@@ -448,6 +499,27 @@
       cost_estimate_min: min, cost_estimate_max: max, is_emergency: $("e-em").checked,
     } });
     if (ok) { state.editing = false; renderDrawer(); $("d-title").focus({ preventScroll: true }); }
+  }
+
+  async function sendQuestion(t) {
+    const field = $("q-body");
+    if (field.value.trim().length < 3) return field.focus();
+    const text = field.value;
+    field.value = "";
+    $("q-send").disabled = true;
+    $("q-send").textContent = "Wird übersetzt und gesendet …";
+    if (!(await act("ask", t.id, { text, language: t.source_language ?? "" })) && $("q-body")) $("q-body").value = text;
+  }
+
+  async function confirmCancel(id) {
+    const reason = $("c-reason").value.trim();
+    if (reason.length < 3) {
+      $("c-error").textContent = "Bitte geben Sie kurz den Grund an.";
+      $("c-error").hidden = false;
+      return $("c-reason").focus();
+    }
+    state.cancelling = false;
+    if (await act("cancel", id, { reason })) $("d-title").focus({ preventScroll: true });
   }
 
   async function saveNote(id) {
@@ -534,7 +606,7 @@
   $("scrim").addEventListener("click", closeDrawer);
   document.addEventListener("keydown", (e) => {
     if (e.key === "Escape" && state.selected && !$("capture-dialog").open) {
-      if (state.editing) { state.editing = false; renderDrawer(); $("d-title").focus({ preventScroll: true }); }
+      if (state.editing || state.cancelling) { state.editing = false; state.cancelling = false; renderDrawer(); $("d-title").focus({ preventScroll: true }); }
       else closeDrawer();
     }
   });

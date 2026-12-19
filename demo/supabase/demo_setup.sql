@@ -469,6 +469,127 @@ begin
   end loop;
 end $$;
 
+-- ---------------------------------------------------------------------------
+-- Stornieren und Rückfrage an den Mieter (ersetzt demo_status und demo_backoffice_list weiter oben)
+-- ---------------------------------------------------------------------------
+-- Gespräch mit dem Mieter: Fragen der Verwaltung und Antworten, älteste zuerst
+create or replace function demo_thread(p_ticket uuid) returns jsonb language sql stable set search_path = public, pg_temp as $$
+  select coalesce(jsonb_agg(jsonb_build_object('direction', m.direction, 'german', m.body_german, 'original', m.body_original, 'language', m.language, 'created_at', m.created_at) order by m.created_at), '[]')
+    from ticket_messages m where m.ticket_id = p_ticket and m.party = 'tenant' and m.direction in ('in', 'out')
+$$;
+
+create or replace function demo_status(p_token text) returns jsonb language sql stable set search_path = public, pg_temp as $$
+  select jsonb_build_object('number', t.number, 'title', t.title, 'status', t.status, 'is_emergency', t.is_emergency,
+                            'created_at', t.created_at, 'updated_at', t.updated_at,
+                            'contractor', w.company, 'scheduled_start', w.scheduled_start, 'scheduled_end', w.scheduled_end,
+                            -- Der Mieter sieht jede Nachricht in seiner Sprache: Fragen übersetzt, eigene Antworten im Original
+                            'messages', (select coalesce(jsonb_agg(jsonb_build_object('direction', x->>'direction', 'text', x->>'original', 'created_at', x->>'created_at')), '[]')
+                                           from jsonb_array_elements(demo_thread(t.id)) x))
+    from tickets t
+    left join lateral (select c.company, o.scheduled_start, o.scheduled_end from work_orders o join contractors c on c.id = o.contractor_id
+                        where o.ticket_id = t.id and o.status not in ('declined', 'cancelled') order by o.created_at desc limit 1) w on true
+   where t.public_token = p_token and t.org_id = demo_org()
+$$;
+
+create or replace function demo_backoffice_list() returns jsonb language sql stable set search_path = public, pg_temp as $$
+  select jsonb_build_object(
+    'channels', (select coalesce(jsonb_object_agg(channel, n), '{}') from (select channel, count(*) n from tickets where org_id = demo_org() group by channel) c),
+    'tickets', coalesce((select jsonb_agg(x order by (x->>'is_emergency')::boolean desc, x->>'created_at' desc) from (
+      select jsonb_build_object(
+        'id', t.id, 'number', t.number, 'title', t.title, 'status', t.status, 'urgency', t.urgency, 'is_emergency', t.is_emergency,
+        'emergency_type', t.emergency_type, 'channel', t.channel, 'room', t.room, 'reporter_name', t.reporter_name,
+        'unit', u.label, 'address', p.street || ', ' || p.zip || ' ' || p.city, 'source_language', t.source_language,
+        'original_text', t.original_text, 'german_text', t.german_text, 'category', t.category, 'responsibility', t.responsibility,
+        'triage_confirmed', t.triage_confirmed_at is not null, 'created_at', t.created_at, 'updated_at', t.updated_at,
+        'triage', (select to_jsonb(g) - 'ticket_id' - 'decided_by' from ticket_triage g where g.ticket_id = t.id order by g.created_at desc, g.id desc limit 1),
+        'photos', (select coalesce(jsonb_agg(jsonb_build_object('path', a.storage_path, 'caption', a.caption) order by a.created_at), '[]') from ticket_attachments a where a.ticket_id = t.id),
+        'work_order', (select jsonb_build_object('contractor', c.company, 'status', w.status, 'cost_cap_chf', w.cost_cap_chf, 'token', w.access_token,
+                                                 'scheduled_start', w.scheduled_start, 'scheduled_end', w.scheduled_end,
+                                                 'completion_note', w.completion_note, 'invoiced_amount_chf', w.invoiced_amount_chf)
+                         from work_orders w join contractors c on c.id = w.contractor_id where w.ticket_id = t.id order by w.created_at desc limit 1),
+        'pending_approval', (select a.reason from approvals a where a.ticket_id = t.id and a.status = 'pending' order by a.created_at desc limit 1),
+        'suggested_contractor', (select c.company from ticket_triage g join property_contractors pc on pc.property_id = t.property_id and pc.trade in (g.trade, 'allgemein') join contractors c on c.id = pc.contractor_id
+                                  where g.id = (select id from ticket_triage where ticket_id = t.id order by created_at desc, id desc limit 1)
+                                    and not exists (select 1 from work_orders d where d.ticket_id = t.id and d.contractor_id = c.id and d.status = 'declined')
+                                  order by (pc.trade = g.trade) desc, pc.priority limit 1),
+        'notes', (select coalesce(jsonb_agg(jsonb_build_object('body', m.body_original, 'author', m.author_label, 'created_at', m.created_at) order by m.created_at), '[]')
+                    from ticket_messages m where m.ticket_id = t.id and m.direction = 'note'),
+        'thread', demo_thread(t.id),
+        'public_token', t.public_token,
+        'events', (select coalesce(jsonb_agg(jsonb_build_object('type', e.event_type, 'actor', e.actor_label, 'actor_type', e.actor_type, 'reason', e.reason, 'created_at', e.created_at) order by e.id), '[]')
+                     from (select * from ticket_events where ticket_id = t.id order by id desc limit 30) e)
+      ) x
+      from tickets t join properties p on p.id = t.property_id left join units u on u.id = t.unit_id
+      where t.org_id = demo_org() order by t.created_at desc limit 80) s), '[]'))
+$$;
+
+-- Stornieren: aus jedem offenen Stand; offene Aufträge werden mit storniert
+create or replace function demo_backoffice_cancel(p_ticket uuid, p_reason text) returns jsonb language plpgsql set search_path = public, pg_temp as $$
+declare t tickets; reason text := btrim(coalesce(p_reason, ''));
+begin
+  perform set_config('app.actor_type', 'staff', true);
+  select * into t from tickets where id = p_ticket and org_id = demo_org() for update;
+  if not found then return jsonb_build_object('error', 'not_found'); end if;
+  if t.status not in ('new', 'triaged', 'awaiting_tenant', 'dispatched', 'scheduled') then return jsonb_build_object('error', 'wrong_status', 'status', t.status); end if;
+  if length(reason) < 3 or length(reason) > 500 then return jsonb_build_object('error', 'input_invalid'); end if;
+  update work_orders set status = 'cancelled' where ticket_id = t.id and status in ('draft', 'sent', 'accepted', 'scheduled');
+  update approvals set status = 'expired' where ticket_id = t.id and status = 'pending';
+  update tickets set status = 'cancelled' where id = t.id;
+  insert into ticket_events (ticket_id, org_id, actor_type, actor_label, event_type, from_status, to_status, reason)
+  values (t.id, t.org_id, 'staff', 'Demo Bewirtschaftung', 'ticket_cancelled', t.status, 'cancelled', reason);
+  return jsonb_build_object('status', 'cancelled');
+end $$;
+
+-- Rückfrage an den Mieter. p: german (Text der Verwaltung), translated (in der Sprache des Mieters, sonst leer), language
+create or replace function demo_backoffice_ask(p_ticket uuid, p jsonb) returns jsonb language plpgsql set search_path = public, pg_temp as $$
+declare t tickets; german text := btrim(coalesce(p->>'german', '')); translated text := nullif(btrim(coalesce(p->>'translated', '')), '');
+begin
+  perform set_config('app.actor_type', 'staff', true);
+  select * into t from tickets where id = p_ticket and org_id = demo_org() for update;
+  if not found then return jsonb_build_object('error', 'not_found'); end if;
+  if t.status not in ('new', 'triaged') then return jsonb_build_object('error', 'wrong_status', 'status', t.status); end if;
+  if length(german) < 3 or length(german) > 1000 then return jsonb_build_object('error', 'input_invalid'); end if;
+  insert into ticket_messages (ticket_id, direction, party, channel, language, body_original, body_german, status, template_key, author_type, author_label, sent_at)
+  values (t.id, 'out', 'tenant', 'widget', case when translated is null then 'de' else left(coalesce(p->>'language', t.source_language, 'de'), 20) end,
+          coalesce(left(translated, 2000), german), german, 'sent', 'clarifying_question', 'staff', 'Demo Bewirtschaftung', now());
+  update tickets set status = 'awaiting_tenant' where id = t.id;
+  insert into ticket_events (ticket_id, org_id, actor_type, actor_label, event_type, from_status, to_status, reason)
+  values (t.id, t.org_id, 'staff', 'Demo Bewirtschaftung', 'question_asked', t.status, 'awaiting_tenant', left(german, 500));
+  return jsonb_build_object('status', 'awaiting_tenant');
+end $$;
+
+-- Antwort des Mieters über seine Statusseite. p: original, german (übersetzt, sonst leer), language
+create or replace function demo_tenant_reply(p_token text, p jsonb) returns jsonb language plpgsql set search_path = public, pg_temp as $$
+declare t tickets; original text := btrim(coalesce(p->>'original', '')); back ticket_status;
+begin
+  perform set_config('app.actor_type', 'tenant', true);
+  select * into t from tickets where public_token = p_token and org_id = demo_org() for update;
+  if not found then return jsonb_build_object('error', 'not_found'); end if;
+  if t.status <> 'awaiting_tenant' then return jsonb_build_object('error', 'wrong_status', 'status', t.status); end if;
+  if length(original) < 2 or length(original) > 2000 then return jsonb_build_object('error', 'input_invalid'); end if;
+  insert into ticket_messages (ticket_id, direction, party, channel, language, body_original, body_german, status, author_type, author_label)
+  values (t.id, 'in', 'tenant', 'widget', left(coalesce(p->>'language', t.source_language), 20), original,
+          nullif(left(btrim(coalesce(p->>'german', '')), 4000), ''), 'received', 'tenant', 'Mieter');
+  -- zurück in den Stand vor der Rückfrage
+  back := case when t.triage_confirmed_at is not null then 'triaged' else 'new' end;
+  update tickets set status = back where id = t.id;
+  insert into ticket_events (ticket_id, org_id, actor_type, actor_label, event_type, from_status, to_status, reason)
+  values (t.id, t.org_id, 'tenant', 'Mieter', 'tenant_replied', 'awaiting_tenant', back, 'Antwort auf die Rückfrage');
+  return jsonb_build_object('status', back);
+end $$;
+
+do $$
+declare f text;
+begin
+  foreach f in array array['demo_thread(uuid)', 'demo_backoffice_cancel(uuid, text)', 'demo_backoffice_ask(uuid, jsonb)', 'demo_tenant_reply(text, jsonb)'] loop
+    execute format('revoke all on function %s from public', f);
+    if exists (select 1 from pg_roles where rolname = 'anon') then
+      execute format('revoke all on function %s from anon, authenticated', f);
+      execute format('grant execute on function %s to service_role', f);
+    end if;
+  end loop;
+end $$;
+
 -- Privater Speicher für die Fotos der Demo
 do $$ begin
   if exists (select 1 from information_schema.tables where table_schema = 'storage' and table_name = 'buckets') then

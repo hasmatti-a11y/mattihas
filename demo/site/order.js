@@ -1,7 +1,7 @@
 (() => {
   const $ = (id) => document.getElementById(id);
   const token = new URLSearchParams(location.search).get("o") ?? "";
-  const VIEWS = ["view-loading", "view-missing", "view-offer", "view-slots", "view-scheduled", "view-report", "view-done", "view-declined"];
+  const VIEWS = ["view-loading", "view-missing", "view-offer", "view-slots", "view-scheduled", "view-report", "view-done", "view-declined", "view-cancelled"];
   const state = { order: null, slots: [], slot: -1, photo: null, busy: false };
 
   // Ganze Beträge ohne Rappen, sonst mit zwei Stellen
@@ -135,7 +135,8 @@
       $("d-over").hidden = !(o.invoiced_amount_chf != null && Number(o.invoiced_amount_chf) > Number(o.cost_cap_chf));
       return show("view-done");
     }
-    if (o.status === "declined" || o.status === "cancelled") return show("view-declined");
+    if (o.status === "declined") return show("view-declined");
+    if (o.status === "cancelled") return show("view-cancelled");
     show("view-missing");
   }
 

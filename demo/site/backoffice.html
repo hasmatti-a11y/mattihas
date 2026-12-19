@@ -123,6 +123,10 @@
   .tl div.agent::before { background: var(--accent); }
   .tl small { color: var(--muted); font-size: 12px; }
   .noteitem { padding: 10px 12px; border-radius: 10px; background: var(--warn-tint); color: var(--warn-ink); }
+  .msg { display: flex; flex-direction: column; gap: 3px; padding: 10px 12px; border-radius: 12px; max-width: 92%; }
+  .msg small { color: var(--muted); font-size: 12px; }
+  .msg.out { align-self: flex-end; background: var(--tint); color: var(--tint-ink); border-bottom-right-radius: 4px; }
+  .msg.in { align-self: flex-start; background: var(--ground); border: 1px solid var(--line); border-bottom-left-radius: 4px; }
   .noteitem small { display: block; opacity: 0.8; font-size: 12px; margin-top: 2px; }
 
   dialog { width: min(520px, calc(100vw - 32px)); padding: 0; border: 1px solid var(--line); border-radius: 18px; background: var(--card); color: var(--ink); box-shadow: 0 24px 60px rgba(10, 16, 15, 0.3); }

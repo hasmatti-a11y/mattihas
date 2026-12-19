@@ -163,3 +163,11 @@ Object.assign(window.T.es, {
   emOn: "Marcado como emergencia", emUndo: "Al final no es una emergencia", waitTitle: "Un momento",
   prog: ["Enviando el aviso …", "Traduciendo el texto …", "Evaluando el aviso …", "Casi listo …"],
 });
+
+// Texte für Rückfragen und Stornierung auf der Statusseite
+Object.assign(window.T.de, { qTitle: "Die Verwaltung hat eine Frage", qAnswer: "Ihre Antwort", qSend: "Antwort senden", qSent: "Danke, Ihre Antwort ist angekommen.", cancelled: "Diese Meldung wurde storniert.", admin: "Verwaltung", you: "Ich" });
+Object.assign(window.T.en, { qTitle: "The property manager has a question", qAnswer: "Your answer", qSend: "Send answer", qSent: "Thank you, your answer has arrived.", cancelled: "This report was cancelled.", admin: "Property manager", you: "Me" });
+Object.assign(window.T.fr, { qTitle: "La gérance a une question", qAnswer: "Votre réponse", qSend: "Envoyer la réponse", qSent: "Merci, votre réponse est bien arrivée.", cancelled: "Cette annonce a été annulée.", admin: "Gérance", you: "Moi" });
+Object.assign(window.T.it, { qTitle: "L'amministrazione ha una domanda", qAnswer: "La sua risposta", qSend: "Inviare la risposta", qSent: "Grazie, la sua risposta è arrivata.", cancelled: "Questa segnalazione è stata annullata.", admin: "Amministrazione", you: "Io" });
+Object.assign(window.T.pt, { qTitle: "A administração tem uma pergunta", qAnswer: "A sua resposta", qSend: "Enviar resposta", qSent: "Obrigado, a sua resposta chegou.", cancelled: "Esta comunicação foi cancelada.", admin: "Administração", you: "Eu" });
+Object.assign(window.T.es, { qTitle: "La administración tiene una pregunta", qAnswer: "Su respuesta", qSend: "Enviar respuesta", qSent: "Gracias, su respuesta ha llegado.", cancelled: "Este aviso ha sido cancelado.", admin: "Administración", you: "Yo" });

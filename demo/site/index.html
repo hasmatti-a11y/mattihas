@@ -22,6 +22,10 @@
   .wait { padding: 48px 0 24px; align-items: center; text-align: center; }
   .ring { width: 56px; height: 56px; border-radius: 50%; border: 5px solid var(--line); border-top-color: var(--accent); animation: spin 0.9s linear infinite; }
   .okmark { width: 52px; height: 52px; border-radius: 26px; background: var(--ok); display: grid; place-items: center; }
+  .msg { display: flex; flex-direction: column; gap: 3px; padding: 11px 13px; border-radius: 14px; max-width: 92%; }
+  .msg small { color: var(--muted); font-size: 12px; }
+  .msg.them { align-self: flex-start; background: var(--tint); color: var(--tint-ink); border-bottom-left-radius: 4px; }
+  .msg.me { align-self: flex-end; background: var(--card); border: 1px solid var(--line); border-bottom-right-radius: 4px; }
   .number { font-size: 24px; font-weight: 680; font-variant-numeric: tabular-nums; letter-spacing: 0.01em; }
 </style>
 </head>
@@ -157,6 +161,19 @@
   <section id="view-status" class="view stack" hidden>
     <h1 tabindex="-1" data-t="statusTitle"></h1>
     <div class="card stack" style="gap:4px"><span id="st-number" class="label"></span><span id="st-title" lang="de"></span></div>
+    <p id="st-cancelled" class="note warn" hidden data-t="cancelled"></p>
+    <div id="st-question" class="stack" hidden>
+      <h2 data-t="qTitle"></h2>
+      <div id="st-thread" class="stack" style="gap:8px"></div>
+      <form id="st-reply" class="stack" style="gap:8px" novalidate>
+        <label class="label" for="st-answer" data-t="qAnswer"></label>
+        <textarea id="st-answer" class="input" maxlength="2000" style="min-height:96px"></textarea>
+        <p id="st-reply-error" class="note danger" role="alert" hidden></p>
+        <button type="submit" class="btn" id="st-send" data-t="qSend"></button>
+      </form>
+    </div>
+    <div id="st-history" class="stack" style="gap:8px" hidden></div>
+    <p id="st-thanks" class="note ok" role="status" hidden data-t="qSent"></p>
     <div class="card steps" id="st-steps"></div>
     <p id="st-error" class="note danger" role="alert" hidden data-t="statusMissing"></p>
     <button type="button" class="btn ghost" id="st-refresh" data-t="refresh"></button>

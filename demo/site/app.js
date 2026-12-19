@@ -334,6 +334,25 @@
     if (!status) return;
     $("st-number").textContent = status.number;
     $("st-title").textContent = status.title ?? "";
+    const cancelled = status.status === "cancelled";
+    $("st-cancelled").hidden = !cancelled;
+    $("st-steps").hidden = cancelled;
+    // Rückfrage der Verwaltung: offene Frage mit Antwortfeld, sonst der bisherige Austausch
+    const waiting = status.status === "awaiting_tenant";
+    const bubbles = (status.messages ?? []).map((m) => {
+      const b = document.createElement("div");
+      b.className = m.direction === "out" ? "msg them" : "msg me";
+      const who = document.createElement("small");
+      who.textContent = m.direction === "out" ? t("admin") : t("you");
+      const text = document.createElement("span");
+      text.textContent = m.text;
+      b.append(who, text);
+      return b;
+    });
+    $("st-question").hidden = !waiting;
+    $("st-history").hidden = waiting || bubbles.length === 0;
+    (waiting ? $("st-thread") : $("st-history")).replaceChildren(...bubbles);
+    (waiting ? $("st-history") : $("st-thread")).replaceChildren();
     const reached = STATUS_STEP[status.status] ?? 0;
     const box = $("st-steps");
     box.replaceChildren();
@@ -358,9 +377,32 @@
     });
   }
 
-  async function loadStatus() {
-    show("view-status");
+  async function sendReply(event) {
+    event.preventDefault();
+    const field = $("st-answer");
+    const text = field.value.trim();
+    $("st-reply-error").hidden = true;
+    if (text.length < 2) return field.focus();
+    $("st-send").disabled = true;
+    try {
+      const response = await api({ action: "reply", token: params.get("t"), text });
+      if (!response.ok && response.status !== 409) throw new Error("failed");
+      field.value = "";
+      await loadStatus(false);
+      $("st-thanks").hidden = response.status === 409;
+      $("st-thanks").focus?.();
+    } catch {
+      $("st-reply-error").textContent = t("errNet");
+      $("st-reply-error").hidden = false;
+    } finally {
+      $("st-send").disabled = false;
+    }
+  }
+
+  async function loadStatus(focus = true) {
+    if (state.view !== "view-status") show("view-status", focus);
     $("st-error").hidden = true;
+    $("st-thanks").hidden = true;
     try {
       const response = await api({ action: "status", token: params.get("t") });
       if (!response.ok) throw new Error("missing");
@@ -368,6 +410,8 @@
       renderStatus(state.status);
     } catch {
       $("st-steps").replaceChildren();
+      $("st-question").hidden = true;
+      $("st-history").hidden = true;
       $("st-error").hidden = false;
     }
   }
@@ -399,7 +443,8 @@
   $("form").addEventListener("submit", submit);
   $("again").addEventListener("click", resetForm);
   $("back").addEventListener("click", () => show("view-what"));
-  $("st-refresh").addEventListener("click", loadStatus);
+  $("st-refresh").addEventListener("click", () => loadStatus(false));
+  $("st-reply").addEventListener("submit", sendReply);
   if (params.get("t")) loadStatus();
   else if (hasDraft) show("view-what", false); // angefangene Meldung fortsetzen
 })();
