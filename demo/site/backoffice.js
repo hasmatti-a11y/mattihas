@@ -29,6 +29,7 @@
     "Schlüssel und Schliessanlage": "schluessel", "Schädlinge": "schaedling", "Lift": "lift", "Feuchtigkeit und Gebäudehülle": "allgemein", "Allgemein": "allgemein",
   };
   const EVENTS = {
+    emergency_alerted: "Pikett alarmiert", emergency_acknowledged: "Notfall übernommen", escalation_exhausted: "Pikett-Liste ohne Übernahme durchlaufen",
     ticket_created: "Meldung eingegangen", triage_proposed: "KI-Einschätzung erstellt", triage_confirmed: "Einstufung bestätigt", triage_set: "Einstufung festgelegt",
     emergency_escalated: "Notfall erkannt", work_order_sent: "Handwerker beauftragt", work_order_scheduled: "Termin vereinbart", work_order_declined: "Auftrag abgelehnt",
     work_order_done: "Arbeit erledigt gemeldet", ticket_closed: "Meldung abgeschlossen", note_added: "Notiz hinzugefügt",
@@ -91,12 +92,7 @@
   }
 
   async function api(action, extra = {}) {
-    const response = await fetch(window.DEMO_API, {
-      method: "POST",
-      headers: { "Content-Type": "application/json", "x-demo-code": state.code },
-      body: JSON.stringify({ action, ...extra }),
-    });
-    return { status: response.status, data: await response.json().catch(() => ({})) };
+    return window.Auth.call(window.DEMO_API, action, extra);
   }
 
   // ------------------------------------------------------------ Filter
@@ -394,7 +390,14 @@
 
     body.append(el("div", { class: "flow", role: "img", "aria-label": `Stand: ${col.label}` },
       COLUMNS.map((c, i) => el("span", { class: i <= COLUMNS.indexOf(col) ? "on" : "", text: c.label }))));
-    if (t.is_emergency) body.append(el("p", { class: "note danger", text: `Notfall${t.emergency_type && t.emergency_type !== "gemeldet" ? ` (${t.emergency_type})` : ""}. In der Demo wird kein Pikett alarmiert.` }));
+    if (t.is_emergency) {
+      // Stand der Alarmierung aus dem Verlauf: übernommen, alarmiert oder niemand hinterlegt
+      const last = (type) => [...t.events].reverse().find((e) => e.type === type);
+      const taken = last("emergency_acknowledged"), alerted = last("emergency_alerted"), nobody = last("escalation_exhausted");
+      const alarm = taken ? `${taken.reason}.` : nobody ? "Niemand auf der Pikett-Liste hat übernommen. Bitte selbst handeln."
+        : alerted ? `${alerted.reason}, noch nicht übernommen.` : "Keine Pikett-Liste hinterlegt: Es wird niemand alarmiert.";
+      body.append(el("p", { class: taken ? "note ok" : "note danger", text: `Notfall${t.emergency_type && t.emergency_type !== "gemeldet" ? ` (${t.emergency_type})` : ""}. ${alarm}` }));
+    }
     if (t.pending_approval) body.append(el("p", { class: "note warn", text: `Freigabe nötig: ${t.pending_approval}.` }));
 
     const sameText = (t.german_text ?? "").trim() === t.original_text.trim();
@@ -591,7 +594,7 @@
   // ------------------------------------------------------------ Laden
   async function refresh(force = false) {
     const { status, data } = await api("list").catch(() => ({ status: 0, data: {} }));
-    if (status === 401) return logout("Der Zugangscode stimmt nicht.");
+    if (status === 401) return logout(window.Auth.personal ? "Dieses Login hat keinen Zugriff auf das Backoffice." : "Der Zugangscode stimmt nicht.");
     if (status === 503) return logout("Der Zugangscode ist in Supabase noch nicht hinterlegt (Secret DEMO_ACCESS_CODE).");
     if (status !== 200) return false;
     // Foto-Adressen wechseln bei jedem Abruf; für den Vergleich zählen sie nicht
@@ -617,8 +620,7 @@
 
   function logout(message) {
     clearInterval(state.timer);
-    try { sessionStorage.removeItem("demo-code"); } catch { /* nichts zu tun */ }
-    state.code = "";
+    window.Auth.signOut();
     state.snapshot = "";
     state.selected = null;
     $("drawer").hidden = true;
@@ -631,13 +633,15 @@
     return false;
   }
 
-  async function login(code) {
-    state.code = code;
+  // Mit E-Mail: persönliches Login. Ohne: Zugangscode der Demo. Ohne Angaben: gespeicherte Anmeldung dieses Tabs.
+  async function login(secret, email) {
+    if (email) {
+      if (!(await window.Auth.signIn(email, secret))) return logout("E-Mail oder Passwort stimmen nicht.");
+    } else if (secret) window.Auth.useCode(secret);
     if (!(await refresh(true))) {
       if ($("gate-error").hidden) logout("Die Demo ist gerade nicht erreichbar.");
       return;
     }
-    try { sessionStorage.setItem("demo-code", code); } catch { /* nichts zu tun */ }
     $("gate").hidden = true;
     $("app").hidden = false;
     $("tools").hidden = false;
@@ -649,7 +653,7 @@
   $("gate").addEventListener("submit", (e) => {
     e.preventDefault();
     $("gate-error").hidden = true;
-    login($("code").value.trim());
+    login($("code").value.trim(), $("email").value.trim());
   });
   $("logout").addEventListener("click", () => { logout(); $("code").value = ""; $("code").focus(); });
   for (const view of ["board", "list"]) {
@@ -713,7 +717,5 @@
     await refresh(true);
   });
 
-  let saved = null;
-  try { saved = sessionStorage.getItem("demo-code"); } catch { /* nichts zu tun */ }
-  if (saved) login(saved);
+  if (window.Auth.active) login();
 })();

@@ -145,6 +145,7 @@
   .wa { background: #0b7a3e; color: #fff; box-shadow: var(--shadow-sm); }
   @media (prefers-color-scheme: dark) { .wa { background: #3ecf7c; color: #04210f; } }
   .toast.bad { background: var(--danger); color: #fff; }
+  @media (prefers-color-scheme: dark) { .toast.bad { color: #2b0906; } }
   @media (max-width: 720px) { main { padding: 14px 14px 40px; } .top { padding: 10px 14px; } .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; } .kpi { padding: 11px 12px; } .kpi b { font-size: 24px; } .kpi span { font-size: 12px; } }
 </style>
 </head>
@@ -162,6 +163,7 @@
     <input id="q" class="search" type="search" placeholder="Suchen: Titel, Nummer, Wohnung" autocomplete="off">
     <span class="spacer"></span>
     <button type="button" class="btn small" id="capture">Anruf erfassen</button>
+    <a class="btn ghost small" href="verwaltung.html">Verwaltung</a>
     <button type="button" class="btn ghost small" id="purge">Demo-Daten löschen</button>
     <button type="button" class="btn ghost small" id="logout">Abmelden</button>
   </div>
@@ -170,8 +172,9 @@
 <main>
   <form id="gate" class="gate card stack">
     <h1>Backoffice der Demo</h1>
-    <p class="muted">Bitte geben Sie den Zugangscode ein.</p>
-    <div class="field"><label class="label" for="code">Zugangscode</label><input id="code" class="input" type="password" autocomplete="off" required></div>
+    <p class="muted">Melden Sie sich mit Ihrem Login an. Für die Demo genügt der Zugangscode; das Feld E-Mail bleibt dann leer.</p>
+    <div class="field"><label class="label" for="email">E-Mail (nur mit eigenem Login)</label><input id="email" class="input" type="email" autocomplete="username"></div>
+    <div class="field"><label class="label" for="code">Passwort oder Zugangscode</label><input id="code" class="input" type="password" autocomplete="current-password" required></div>
     <button type="submit" class="btn">Anmelden</button>
     <p id="gate-error" class="note danger" role="alert" hidden></p>
   </form>
@@ -238,6 +241,7 @@
 <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
 
 <script src="config.js"></script>
+<script src="auth.js"></script>
 <script src="backoffice.js"></script>
 </body>
 </html>
