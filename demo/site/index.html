@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Schaden melden – Demo</title>
+<meta name="robots" content="noindex">
+<link rel="stylesheet" href="style.css">
+<style>
+  main { max-width: 520px; margin: 0 auto; padding: 20px 20px 40px; }
+  .lang { min-height: 40px; padding: 6px 8px; border-radius: 8px; border: 1.5px solid var(--field); background: var(--card); font-size: 14px; }
+  .mic { width: 100%; }
+  .mic.rec { background: var(--danger); }
+</style>
+</head>
+<body>
+<header class="bar">
+  <div class="logo" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11l9-7 9 7"/><path d="M5 10v10h14V10"/></svg></div>
+  <div class="brand">Muster Immobilien AG</div>
+  <span class="pill warn">Demo</span>
+  <label class="small" for="lang" style="position:absolute;left:-9999px">Sprache</label>
+  <select id="lang" class="lang"></select>
+</header>
+
+<main class="stack">
+  <section id="view-form" class="stack">
+    <div class="stack" style="gap:8px">
+      <h1 data-t="title"></h1>
+      <p class="muted" data-t="lead"></p>
+    </div>
+    <p class="note warn small" data-t="demoNote"></p>
+
+    <form id="form" class="stack" novalidate>
+      <div class="field">
+        <label class="label" for="text" data-t="what"></label>
+        <textarea id="text" class="input" maxlength="2000" required></textarea>
+        <button type="button" id="mic" class="btn ghost small mic" hidden>
+          <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0014 0M12 18v3"/></svg>
+          <span id="mic-label"></span>
+        </button>
+        <p id="text-error" class="small" style="color:var(--danger-ink)" role="alert" hidden data-t="textMissing"></p>
+      </div>
+
+      <div class="field">
+        <span class="label"><span data-t="photos"></span> (<span id="photo-count">0</span>/3)</span>
+        <div class="thumbs" id="thumbs">
+          <label class="addphoto" id="addphoto" tabindex="0">
+            <svg aria-hidden="true" width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg>
+            <input id="file" type="file" accept="image/*" multiple hidden>
+            <span style="position:absolute;left:-9999px" data-t="addPhoto"></span>
+          </label>
+        </div>
+      </div>
+
+      <div class="field">
+        <span class="label" data-t="room"></span>
+        <div class="chips" id="rooms"></div>
+      </div>
+
+      <div class="field">
+        <label class="label" for="unit" data-t="unit"></label>
+        <select id="unit" class="input">
+          <option value=""></option>
+          <option>EG</option><option>1. OG links</option><option>1. OG rechts</option><option>2. OG links</option><option>2. OG rechts</option><option>3. OG links</option><option>3. OG rechts</option>
+        </select>
+        <span class="small muted">Musterweg 12, 8400 Winterthur</span>
+      </div>
+
+      <div class="field">
+        <label class="label" for="name" data-t="name"></label>
+        <input id="name" class="input" type="text" maxlength="80" autocomplete="off">
+      </div>
+
+      <button type="button" id="emergency" class="chip danger" aria-pressed="false" data-t="emergency"></button>
+
+      <button type="submit" id="send" class="btn"><span id="send-label" data-t="send"></span></button>
+      <p id="form-error" class="note danger" role="alert" hidden></p>
+    </form>
+  </section>
+
+  <section id="view-result" class="stack" hidden>
+    <div id="result-emergency" class="stack" hidden>
+      <h1 style="color:var(--danger-ink)" data-t="emTitle"></h1>
+      <p class="note danger" data-t="em118"></p>
+      <div class="card stack" style="gap:10px"><h2 data-t="emNow"></h2><ol class="safety" id="safety"></ol></div>
+      <p class="note warn small" data-t="emDemo"></p>
+    </div>
+    <div id="result-normal" class="stack" style="gap:8px" hidden>
+      <h1 data-t="okTitle"></h1>
+    </div>
+    <p id="confirmation"></p>
+    <div class="card stack" style="gap:6px">
+      <span class="label" data-t="number"></span>
+      <span id="number" style="font-size:22px;font-weight:650;font-variant-numeric:tabular-nums"></span>
+    </div>
+    <div id="tip-box" class="note stack" style="gap:4px" hidden><strong data-t="tip"></strong><span id="tip"></span></div>
+    <div id="german-box" class="card stack" style="gap:4px" hidden><span class="label" data-t="german"></span><span id="german"></span></div>
+    <p id="ai-missing" class="note warn small" hidden data-t="aiMissing"></p>
+    <a id="status-link" class="btn ghost" href="#" data-t="seeStatus"></a>
+    <button type="button" class="btn link" id="again" data-t="again"></button>
+  </section>
+
+  <section id="view-rejected" class="stack" hidden>
+    <h1 data-t="rejTitle"></h1>
+    <p id="rejected-text"></p>
+    <button type="button" class="btn" id="back" data-t="back"></button>
+  </section>
+
+  <section id="view-status" class="stack" hidden>
+    <h1 data-t="statusTitle"></h1>
+    <div class="card stack" style="gap:4px"><span id="st-number" class="label"></span><span id="st-title"></span></div>
+    <div class="card steps" id="st-steps"></div>
+    <p id="st-error" class="note danger" role="alert" hidden data-t="statusMissing"></p>
+    <button type="button" class="btn ghost" id="st-refresh" data-t="refresh"></button>
+    <a class="btn link" href="./" data-t="again"></a>
+  </section>
+</main>
+
+<script src="config.js"></script>
+<script src="i18n.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

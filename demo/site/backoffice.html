@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Backoffice Meldungen – Demo</title>
+<meta name="robots" content="noindex">
+<link rel="stylesheet" href="style.css">
+<style>
+  body { font-size: 14px; }
+  main { max-width: 1360px; margin: 0 auto; padding: 20px 24px 40px; }
+  .gate { max-width: 420px; margin: 60px auto; }
+  .cols { display: flex; flex-wrap: wrap; gap: 20px; align-items: flex-start; }
+  .list { flex: 1 1 340px; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
+  .detail { flex: 999 1 560px; min-width: 0; }
+  .row { text-align: left; display: flex; gap: 12px; padding: 12px 14px; border-radius: 12px; border: 1.5px solid var(--line); background: var(--card); width: 100%; }
+  .row[aria-pressed="true"] { border-color: var(--accent); }
+  .stripe { width: 5px; border-radius: 3px; flex-shrink: 0; background: #c98a1b; }
+  .stripe.emergency { background: var(--danger); } .stripe.low { background: var(--field); } .stripe.urgent { background: #d9661f; }
+  .row-main { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+  .row-title { font-weight: 650; }
+  .pills { display: flex; flex-wrap: wrap; gap: 6px; }
+  .two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+  @media (max-width: 640px) { .two { grid-template-columns: minmax(0, 1fr); } }
+  .kv { display: flex; flex-wrap: wrap; gap: 4px 12px; padding: 9px 0; border-top: 1px solid var(--line); }
+  .kv b { width: 130px; flex-shrink: 0; }
+  .kv span { flex: 1 1 240px; }
+  .photos { display: flex; flex-wrap: wrap; gap: 8px; }
+  .photos img { width: 150px; height: 112px; object-fit: cover; border-radius: 8px; border: 1px solid var(--line); display: block; }
+  .tiles { display: flex; flex-wrap: wrap; gap: 16px; }
+  .big { font-size: 30px; line-height: 1.1; font-weight: 650; font-variant-numeric: tabular-nums; }
+  .text { font-size: 15px; white-space: pre-wrap; overflow-wrap: anywhere; }
+</style>
+</head>
+<body>
+<header class="bar">
+  <div class="logo" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11l9-7 9 7"/><path d="M5 10v10h14V10"/></svg></div>
+  <div class="brand">Muster Immobilien AG <span class="muted" style="font-weight:400">· Meldungen</span></div>
+  <span class="pill warn">Demo</span>
+  <button type="button" class="btn ghost small" id="purge" hidden>Demo-Daten löschen</button>
+  <button type="button" class="btn ghost small" id="logout" hidden>Abmelden</button>
+</header>
+
+<main>
+  <form id="gate" class="gate card stack">
+    <h1>Backoffice der Demo</h1>
+    <p class="muted">Bitte geben Sie den Zugangscode ein.</p>
+    <div class="field"><label class="label" for="code">Zugangscode</label><input id="code" class="input" type="password" autocomplete="off" required></div>
+    <button type="submit" class="btn">Anmelden</button>
+    <p id="gate-error" class="note danger" role="alert" hidden></p>
+  </form>
+
+  <div id="app" class="stack" style="gap:20px" hidden>
+    <p id="ai-off" class="note warn" hidden>Der Claude-Schlüssel ist in Supabase noch nicht hinterlegt. Meldungen kommen an, aber ohne Übersetzung und Einstufung.</p>
+    <div class="tiles">
+      <div class="card stack" style="gap:4px;flex:1 1 220px"><span class="label muted">Meldungen in der Demo</span><span class="big" id="k-total">0</span></div>
+      <div class="card stack" style="gap:4px;flex:1 1 220px"><span class="label muted">Offen, nicht eingestuft</span><span class="big" id="k-new">0</span></div>
+      <div class="card stack" style="gap:4px;flex:2 1 320px"><span class="label muted">Eingang nach Kanal</span><span id="k-channels" class="pills"></span></div>
+    </div>
+    <div class="cols">
+      <div class="list" id="list" aria-label="Meldungen"></div>
+      <div class="detail card stack" id="detail"></div>
+    </div>
+    <p class="small muted">Die Liste aktualisiert sich alle fünf Sekunden. Aufträge werden in der Demo nicht versendet.</p>
+  </div>
+</main>
+
+<script src="config.js"></script>
+<script src="backoffice.js"></script>
+</body>
+</html>

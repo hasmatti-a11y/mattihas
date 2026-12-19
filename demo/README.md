@@ -1,0 +1,61 @@
+# Demo Schadensmeldung
+
+Eine Meldung läuft wirklich durch: Mieter-Seite → Server-Funktion (Übersetzung und Einstufung mit Claude) → Ticket in der Datenbank → Backoffice.
+
+| Teil | Ort |
+|---|---|
+| Mieter-Seite und Backoffice (statische Dateien) | `site/` |
+| Server-Funktion | `supabase/functions/demo/index.ts`, eingespielt als Edge Function `demo` |
+| Datenbank-Aufbau der Demo | `supabase/demo_setup.sql`, eingespielt im Supabase-Projekt `schadensmeldung` |
+
+## Was noch zu tun ist
+
+### 1. Zwei Secrets in Supabase hinterlegen
+
+Supabase-Dashboard → Projekt `schadensmeldung` → Edge Functions → Secrets:
+
+| Name | Wert |
+|---|---|
+| `ANTHROPIC_API_KEY` | API-Schlüssel aus der Claude Console |
+| `DEMO_ACCESS_CODE` | frei gewählter Zugangscode für das Backoffice |
+
+Ohne `ANTHROPIC_API_KEY` kommen Meldungen an, aber ohne Übersetzung und Einstufung. Ohne `DEMO_ACCESS_CODE` bleibt das Backoffice gesperrt.
+
+### 2. Dateien auf Infomaniak laden
+
+Den Inhalt von `site/` in einen Ordner der Website laden, zum Beispiel `/demo/`. Danach:
+
+- Mieter-Seite: `https://www.velox-kai.ch/demo/`
+- Backoffice: `https://www.velox-kai.ch/demo/backoffice.html`
+- Als QR-Code-Eingang zählen: `https://www.velox-kai.ch/demo/?c=qr`
+- Sprache vorwählen: `?lang=pt` (de, en, fr, it, pt, es, sq, tr, sr, hr, uk, ar)
+
+Die Funktion nimmt Aufrufe von `https://www.velox-kai.ch` und `https://velox-kai.ch` an. Liegt die Demo unter einer anderen Adresse, das Secret `ALLOWED_ORIGINS` mit den Adressen setzen, durch Komma getrennt.
+
+### 3. Auf einer Seite einbetten (optional)
+
+```html
+<iframe src="https://www.velox-kai.ch/demo/" title="Schaden melden – Demo"
+        allow="microphone" style="width:100%;max-width:420px;height:820px;border:1px solid #dde1dc;border-radius:16px"></iframe>
+```
+
+`allow="microphone"` braucht es für die Spracheingabe.
+
+## Grenzen der Demo
+
+- **Offen und begrenzt:** höchstens 30 Meldungen pro Stunde, Text bis 2000 Zeichen, drei Fotos.
+- **Löschung:** Meldungen und Fotos werden nach 7 Tagen entfernt, jeweils beim Eingang der nächsten Meldung. Im Backoffice löscht «Demo-Daten löschen» alles sofort.
+- **Kein Versand:** Es gehen keine SMS, E-Mails oder WhatsApp-Nachrichten hinaus, und im Notfall wird niemand alarmiert.
+- **Spracheingabe:** nutzt die Spracherkennung des Browsers. Sie läuft in Chrome, Edge und Safari, nicht in Firefox, kennt kein Schweizerdeutsch und schickt den Ton an den Browser-Hersteller.
+- **Oberfläche:** in sechs Sprachen übersetzt (de, en, fr, it, pt, es). Bei den übrigen wählbaren Sprachen bleibt sie englisch; die Meldung selbst kann in jeder Sprache erfasst werden.
+- **Daten:** Text und Fotos gehen zur Einstufung an die Claude-API (Verarbeitung in den USA). Darum der Hinweis, keine echten Personendaten einzugeben.
+- **Modell:** `claude-opus-5-5` mit tiefem Aufwand. Ein günstigeres Modell lässt sich in `index.ts` einstellen.
+
+## Geprüft
+
+- Datenbank-Funktionen lokal gegen Postgres 16: anlegen, Status, Liste, bestätigen, beauftragen, löschen, Stundenlimit.
+- Server-Funktion in Supabase: Meldung mit Foto wird angenommen und gespeichert, Eingaben werden geprüft, das Backoffice ist ohne Code gesperrt.
+- Mieter-Seite im Browser gegen die echte Funktion: Formular, Foto, Senden, Bestätigung, Statusseite.
+- Backoffice im Browser mit nachgestellten Antworten: Liste, Detail, bestätigen, beauftragen, Fehlermeldung.
+
+Noch nicht geprüft, weil der Schlüssel fehlt: die Übersetzung und Einstufung durch Claude, die Notfall-Erkennung und das Backoffice gegen die echte Funktion.

@@ -1,0 +1,220 @@
+-- Demo-Aufbau für die öffentliche Demo der Schadensmeldung.
+-- Setzt docs/schadensmeldung/schema.sql voraus. Alle Funktionen sind nur für die
+-- Service-Rolle ausführbar; die Edge Function "demo" ruft sie auf.
+
+alter table ticket_triage add column if not exists trade text;
+
+-- Löschen von Protokolleinträgen nur im Rahmen der Demo-Bereinigung zulassen
+create or replace function ticket_events_immutable() returns trigger language plpgsql set search_path = public, pg_temp as $$
+begin
+  if tg_op = 'DELETE' and coalesce(current_setting('app.purge', true), '') = 'on' then
+    return old;
+  end if;
+  raise exception 'ticket_events ist nur zum Anhängen';
+end $$;
+
+-- Stammdaten der Demo-Verwaltung
+insert into organizations (id, name, slug, auto_dispatch_limit_chf, emergency_phone)
+values ('d0000000-0000-4000-8000-000000000001', 'Muster Immobilien AG (Demo)', 'demo', 0, null)
+on conflict (id) do nothing;
+
+insert into staff_users (id, org_id, name, email, role)
+values ('d0000000-0000-4000-8000-000000000002', 'd0000000-0000-4000-8000-000000000001', 'Demo Bewirtschaftung', 'demo@example.com', 'manager')
+on conflict (id) do nothing;
+
+insert into properties (id, org_id, name, street, zip, city, caretaker_id)
+values ('d0000000-0000-4000-8000-000000000010', 'd0000000-0000-4000-8000-000000000001', 'Demo-Liegenschaft', 'Musterweg 12', '8400', 'Winterthur', 'd0000000-0000-4000-8000-000000000002')
+on conflict (id) do nothing;
+
+insert into units (org_id, property_id, label)
+select 'd0000000-0000-4000-8000-000000000001', 'd0000000-0000-4000-8000-000000000010', l
+from unnest(array['EG', '1. OG links', '1. OG rechts', '2. OG links', '2. OG rechts', '3. OG links', '3. OG rechts']) l
+on conflict (property_id, label) do nothing;
+
+insert into contractors (id, org_id, company, email, trades, preferred_channel) values
+  ('d0000000-0000-4000-8000-000000000021', 'd0000000-0000-4000-8000-000000000001', 'Sanitär Muster GmbH', 'sanitaer@example.com', '{sanitaer}', 'email'),
+  ('d0000000-0000-4000-8000-000000000022', 'd0000000-0000-4000-8000-000000000001', 'Heizung Muster AG', 'heizung@example.com', '{heizung}', 'email'),
+  ('d0000000-0000-4000-8000-000000000023', 'd0000000-0000-4000-8000-000000000001', 'Elektro Muster AG', 'elektro@example.com', '{elektro}', 'email'),
+  ('d0000000-0000-4000-8000-000000000024', 'd0000000-0000-4000-8000-000000000001', 'Hausgeräte Muster AG', 'geraete@example.com', '{geraete}', 'email'),
+  ('d0000000-0000-4000-8000-000000000025', 'd0000000-0000-4000-8000-000000000001', 'Schreinerei Muster GmbH', 'schreiner@example.com', '{schreiner,schluessel}', 'email'),
+  ('d0000000-0000-4000-8000-000000000026', 'd0000000-0000-4000-8000-000000000001', 'Hauswartung Muster', 'hauswart@example.com', '{allgemein,schaedling,lift}', 'email')
+on conflict (id) do nothing;
+
+insert into property_contractors (property_id, contractor_id, trade, priority, has_contract)
+select 'd0000000-0000-4000-8000-000000000010', c.id, t, 1, true
+from contractors c, unnest(c.trades) t
+where c.org_id = 'd0000000-0000-4000-8000-000000000001'
+on conflict do nothing;
+
+create or replace function demo_org() returns uuid language sql immutable set search_path = public, pg_temp as
+$$ select 'd0000000-0000-4000-8000-000000000001'::uuid $$;
+
+-- Höchstens 30 Meldungen pro Stunde über die ganze Demo
+create or replace function demo_rate_ok() returns boolean language sql stable set search_path = public, pg_temp as
+$$ select count(*) < 30 from tickets where org_id = demo_org() and created_at > now() - interval '1 hour' $$;
+
+-- Löscht Demo-Tickets (alle oder älter als 7 Tage) und gibt die Speicherpfade der Fotos zurück
+create or replace function demo_purge(p_all boolean default false) returns jsonb language plpgsql set search_path = public, pg_temp as $$
+declare ids uuid[]; paths jsonb; n int;
+begin
+  select coalesce(array_agg(id), '{}') into ids from tickets
+   where org_id = demo_org() and (p_all or created_at < now() - interval '7 days');
+  select coalesce(jsonb_agg(storage_path), '[]') into paths from ticket_attachments where ticket_id = any(ids);
+  update ticket_triage set duplicate_of = null where duplicate_of = any(ids);
+  perform set_config('app.purge', 'on', true);
+  delete from tickets where id = any(ids);
+  get diagnostics n = row_count;
+  perform set_config('app.purge', 'off', true);
+  return jsonb_build_object('deleted', n, 'paths', paths);
+end $$;
+
+-- Legt eine Meldung an. p: id, text, room, unit_label, reporter_name, channel, emergency_hint, ai (oder null), photos [{path, caption}]
+create or replace function demo_create_ticket(p jsonb) returns jsonb language plpgsql set search_path = public, pg_temp as $$
+declare ai jsonb := nullif(p->'ai', 'null'::jsonb);
+        tid uuid := (p->>'id')::uuid;
+        uid uuid; emergency boolean; t tickets; ph jsonb;
+begin
+  if not demo_rate_ok() then
+    return jsonb_build_object('error', 'rate_limited');
+  end if;
+  if coalesce(length(p->>'text'), 0) < 3 then
+    return jsonb_build_object('error', 'text_missing');
+  end if;
+  select id into uid from units where property_id = 'd0000000-0000-4000-8000-000000000010' and label = p->>'unit_label';
+  emergency := coalesce((ai->>'is_emergency')::boolean, false) or coalesce((p->>'emergency_hint')::boolean, false);
+
+  insert into tickets (id, org_id, number, property_id, unit_id, reporter_name, room, channel, source_language,
+                       original_text, german_text, title, is_emergency, emergency_type, urgency)
+  values (tid, demo_org(), '', 'd0000000-0000-4000-8000-000000000010', uid, nullif(left(p->>'reporter_name', 80), ''),
+          nullif(left(p->>'room', 40), ''), coalesce(p->>'channel', 'widget')::intake_channel, ai->>'source_language',
+          left(p->>'text', 4000), ai->>'german_text', coalesce(ai->>'title', left(p->>'text', 60)),
+          emergency, case when emergency then coalesce(nullif(ai->>'emergency_type', 'none'), 'gemeldet') end,
+          case when emergency then 'emergency' else 'normal' end::ticket_urgency)
+  returning * into t;
+
+  insert into ticket_events (ticket_id, org_id, actor_type, actor_label, event_type, to_status, reason)
+  values (t.id, t.org_id, 'tenant', 'Demo-Widget', 'ticket_created', 'new', 'Meldung über das Demo-Widget');
+
+  for ph in select * from jsonb_array_elements(coalesce(p->'photos', '[]')) loop
+    insert into ticket_attachments (ticket_id, kind, storage_path, caption, uploaded_by)
+    values (t.id, 'photo', ph->>'path', ph->>'caption', 'tenant');
+  end loop;
+
+  if ai is not null then
+    insert into ticket_triage (ticket_id, agent_label, category, trade, urgency, is_emergency, responsibility,
+                               cost_estimate_min, cost_estimate_max, self_help_tip, reasoning, confidence)
+    values (t.id, 'intake-triage', ai->>'category', ai->>'trade', (ai->>'urgency')::ticket_urgency,
+            (ai->>'is_emergency')::boolean, (ai->>'responsibility')::responsibility,
+            (ai->>'cost_estimate_min')::numeric, (ai->>'cost_estimate_max')::numeric,
+            ai->>'self_help_tip_german', coalesce(ai->>'reasoning', 'ohne Begründung'),
+            least(greatest(coalesce((ai->>'confidence')::numeric, 0.5), 0), 1));
+    insert into ticket_events (ticket_id, org_id, actor_type, actor_label, event_type, reason)
+    values (t.id, t.org_id, 'agent', 'intake-triage', 'triage_proposed', left(coalesce(ai->>'reasoning', ''), 500));
+  end if;
+
+  if emergency then
+    insert into ticket_messages (ticket_id, direction, party, channel, language, body_original, body_german, status, template_key, author_type, author_label, sent_at)
+    values (t.id, 'out', 'staff', 'internal', 'de', 'NOTFALL bei Ticket ' || t.number, 'NOTFALL bei Ticket ' || t.number, 'queued', 'emergency_alert', 'system', 'Demo', now());
+    insert into ticket_events (ticket_id, org_id, actor_type, actor_label, event_type, reason)
+    values (t.id, t.org_id, 'system', 'Demo', 'emergency_escalated', 'Notfall erkannt oder vom Mieter gemeldet');
+  end if;
+
+  return jsonb_build_object('number', t.number, 'token', t.public_token, 'is_emergency', t.is_emergency);
+end $$;
+
+create or replace function demo_status(p_token text) returns jsonb language sql stable set search_path = public, pg_temp as $$
+  select jsonb_build_object('number', t.number, 'title', t.title, 'status', t.status, 'is_emergency', t.is_emergency,
+                            'created_at', t.created_at, 'updated_at', t.updated_at,
+                            'contractor', (select c.company from work_orders w join contractors c on c.id = w.contractor_id
+                                            where w.ticket_id = t.id order by w.created_at desc limit 1))
+    from tickets t where t.public_token = p_token and t.org_id = demo_org()
+$$;
+
+create or replace function demo_backoffice_list() returns jsonb language sql stable set search_path = public, pg_temp as $$
+  select jsonb_build_object(
+    'channels', (select coalesce(jsonb_object_agg(channel, n), '{}') from (select channel, count(*) n from tickets where org_id = demo_org() group by channel) c),
+    'tickets', coalesce((select jsonb_agg(x order by (x->>'is_emergency')::boolean desc, x->>'created_at' desc) from (
+      select jsonb_build_object(
+        'id', t.id, 'number', t.number, 'title', t.title, 'status', t.status, 'urgency', t.urgency, 'is_emergency', t.is_emergency,
+        'emergency_type', t.emergency_type, 'channel', t.channel, 'room', t.room, 'reporter_name', t.reporter_name,
+        'unit', u.label, 'address', p.street || ', ' || p.zip || ' ' || p.city, 'source_language', t.source_language,
+        'original_text', t.original_text, 'german_text', t.german_text, 'category', t.category,
+        'triage_confirmed', t.triage_confirmed_at is not null, 'created_at', t.created_at,
+        'triage', (select to_jsonb(g) - 'ticket_id' - 'decided_by' from ticket_triage g where g.ticket_id = t.id order by g.created_at desc limit 1),
+        'photos', (select coalesce(jsonb_agg(jsonb_build_object('path', a.storage_path, 'caption', a.caption) order by a.created_at), '[]') from ticket_attachments a where a.ticket_id = t.id),
+        'work_order', (select jsonb_build_object('contractor', c.company, 'status', w.status, 'cost_cap_chf', w.cost_cap_chf) from work_orders w join contractors c on c.id = w.contractor_id where w.ticket_id = t.id order by w.created_at desc limit 1),
+        'suggested_contractor', (select c.company from ticket_triage g join property_contractors pc on pc.property_id = t.property_id and pc.trade = g.trade join contractors c on c.id = pc.contractor_id
+                                  where g.ticket_id = t.id order by g.created_at desc, pc.priority limit 1)
+      ) x
+      from tickets t join properties p on p.id = t.property_id left join units u on u.id = t.unit_id
+      where t.org_id = demo_org() order by t.created_at desc limit 50) s), '[]'))
+$$;
+
+-- Eine Person bestätigt den Einstufungsvorschlag
+create or replace function demo_backoffice_confirm(p_ticket uuid) returns jsonb language plpgsql set search_path = public, pg_temp as $$
+declare g ticket_triage; t tickets;
+begin
+  perform set_config('app.actor_type', 'staff', true);
+  select * into t from tickets where id = p_ticket and org_id = demo_org() for update;
+  if not found then return jsonb_build_object('error', 'not_found'); end if;
+  if t.status <> 'new' then return jsonb_build_object('error', 'wrong_status', 'status', t.status); end if;
+  select * into g from ticket_triage where ticket_id = t.id order by created_at desc limit 1;
+  if not found then return jsonb_build_object('error', 'no_triage'); end if;
+  update tickets set status = 'triaged', category = g.category,
+         urgency = case when is_emergency then 'emergency' else coalesce(g.urgency, urgency) end,
+         responsibility = coalesce(g.responsibility, responsibility),
+         cost_estimate_min = g.cost_estimate_min, cost_estimate_max = g.cost_estimate_max,
+         triage_confirmed_by = 'd0000000-0000-4000-8000-000000000002', triage_confirmed_at = now()
+   where id = t.id;
+  update ticket_triage set status = 'accepted', decided_by = 'd0000000-0000-4000-8000-000000000002', decided_at = now() where id = g.id;
+  insert into ticket_events (ticket_id, org_id, actor_type, actor_label, event_type, from_status, to_status, reason)
+  values (t.id, t.org_id, 'staff', 'Demo Bewirtschaftung', 'triage_confirmed', 'new', 'triaged', 'Einstufung im Demo-Backoffice bestätigt');
+  return jsonb_build_object('status', 'triaged');
+end $$;
+
+-- Eine Person beauftragt den vorgeschlagenen Handwerker (Demo: kein Versand)
+create or replace function demo_backoffice_dispatch(p_ticket uuid) returns jsonb language plpgsql set search_path = public, pg_temp as $$
+declare t tickets; g ticket_triage; cid uuid; cname text; cap numeric;
+begin
+  perform set_config('app.actor_type', 'staff', true);
+  select * into t from tickets where id = p_ticket and org_id = demo_org() for update;
+  if not found then return jsonb_build_object('error', 'not_found'); end if;
+  if t.status <> 'triaged' then return jsonb_build_object('error', 'wrong_status', 'status', t.status); end if;
+  select * into g from ticket_triage where ticket_id = t.id order by created_at desc limit 1;
+  select c.id, c.company into cid, cname from property_contractors pc join contractors c on c.id = pc.contractor_id
+   where pc.property_id = t.property_id and pc.trade in (g.trade, 'allgemein')
+   order by (pc.trade = g.trade) desc, pc.priority limit 1;
+  if cid is null then return jsonb_build_object('error', 'no_contractor'); end if;
+  cap := coalesce(t.cost_estimate_max, 500);
+  insert into work_orders (ticket_id, contractor_id, status, instructions, cost_cap_chf, sent_via, sent_at, created_by_type, created_by_label)
+  values (t.id, cid, 'sent', coalesce(t.german_text, t.original_text), cap, 'email', now(), 'staff', 'Demo Bewirtschaftung');
+  insert into ticket_messages (ticket_id, direction, party, contractor_id, channel, language, body_original, body_german, status, template_key, author_type, author_label, sent_at)
+  values (t.id, 'out', 'contractor', cid, 'email', 'de', coalesce(t.german_text, t.original_text), coalesce(t.german_text, t.original_text), 'queued', 'work_order', 'staff', 'Demo Bewirtschaftung', now());
+  update tickets set status = 'dispatched' where id = t.id;
+  insert into ticket_events (ticket_id, org_id, actor_type, actor_label, event_type, from_status, to_status, reason)
+  values (t.id, t.org_id, 'staff', 'Demo Bewirtschaftung', 'work_order_sent', 'triaged', 'dispatched', 'Auftrag an ' || cname || ' (Demo, kein Versand)');
+  return jsonb_build_object('status', 'dispatched', 'contractor', cname, 'cost_cap_chf', cap);
+end $$;
+
+-- Nur die Service-Rolle darf die Demo-Funktionen ausführen
+do $$
+declare f text;
+begin
+  foreach f in array array['demo_org()', 'demo_rate_ok()', 'demo_purge(boolean)', 'demo_create_ticket(jsonb)', 'demo_status(text)',
+                           'demo_backoffice_list()', 'demo_backoffice_confirm(uuid)', 'demo_backoffice_dispatch(uuid)'] loop
+    execute format('revoke all on function %s from public', f);
+    if exists (select 1 from pg_roles where rolname = 'anon') then
+      execute format('revoke all on function %s from anon, authenticated', f);
+      execute format('grant execute on function %s to service_role', f);
+    end if;
+  end loop;
+end $$;
+
+-- Privater Speicher für die Fotos der Demo
+do $$ begin
+  if exists (select 1 from information_schema.tables where table_schema = 'storage' and table_name = 'buckets') then
+    insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+    values ('ticket-attachments', 'ticket-attachments', false, 2097152, '{image/jpeg}')
+    on conflict (id) do nothing;
+  end if;
+end $$;
