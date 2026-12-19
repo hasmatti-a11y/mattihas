@@ -1,5 +1,6 @@
 // Edge Function "demo": öffentliche Demo der Schadensmeldung.
-// Aktionen: intake, status (offen, begrenzt) sowie list, confirm, dispatch, purge (mit Zugangscode).
+// Aktionen: intake, status (offen, begrenzt), order, order_respond (über den Token des Auftrags)
+// sowie list, confirm, dispatch, close, purge (mit Zugangscode).
 // Secrets: ANTHROPIC_API_KEY, DEMO_ACCESS_CODE. Optional: ALLOWED_ORIGINS (kommagetrennt).
 import Anthropic from "npm:@anthropic-ai/sdk@1.23.0";
 import { jsonSchemaOutputFormat } from "npm:@anthropic-ai/sdk@1.23.0/helpers/json-schema";
@@ -196,6 +197,46 @@ async function intake(req: Request, body: any): Promise<Response> {
   });
 }
 
+// Ersetzt Speicherpfade durch zeitlich begrenzte Adressen
+async function signPhotos(photos: { path: string; caption: string }[]): Promise<{ caption: string; url: string | null }[]> {
+  if (photos.length === 0) return [];
+  const { data: signed } = await supabase.storage.from(BUCKET).createSignedUrls(photos.map((p) => p.path), 600);
+  const urls = new Map<string, string>();
+  for (const s of signed ?? []) if (s.path && s.signedUrl) urls.set(s.path, s.signedUrl);
+  return photos.map((p) => ({ caption: p.caption, url: urls.get(p.path) ?? null }));
+}
+
+// Auftragsseite des Handwerkers: Zugriff nur über den Token des Auftrags
+async function order(req: Request, action: string, body: any): Promise<Response> {
+  if (typeof body.token !== "string" || !/^[0-9a-f]{32}$/.test(body.token)) return reply(req, 404, { error: "not_found" });
+  const found = await rpc("demo_order_get", { p_token: body.token });
+  if (!found) return reply(req, 404, { error: "not_found" });
+  if (action === "order") {
+    const { ticket_id: _hidden, photos, ...rest } = found;
+    return reply(req, 200, { ...rest, photos: await signPhotos(photos) });
+  }
+  const p: Record<string, unknown> = { action: body.response };
+  if (body.response === "accept") {
+    p.starts_at = body.starts_at;
+    p.ends_at = body.ends_at;
+  }
+  if (body.response === "done") {
+    p.note = typeof body.note === "string" ? body.note : "";
+    p.amount_chf = typeof body.amount_chf === "number" && Number.isFinite(body.amount_chf) ? String(body.amount_chf) : "";
+    const photo = body.photo?.data;
+    if (photo !== undefined && found.status === "scheduled") {
+      if (typeof photo !== "string" || photo.length > MAX_PHOTO_B64 || !/^[A-Za-z0-9+/=]+$/.test(photo)) return reply(req, 400, { error: "photo_invalid" });
+      const path = `demo/${found.ticket_id}/nachher-${crypto.randomUUID()}.jpg`;
+      const { error } = await supabase.storage.from(BUCKET).upload(path, decodeBase64(photo), { contentType: "image/jpeg" });
+      if (!error) p.photo_path = path;
+      else console.error("upload failed:", error.message);
+    }
+  }
+  const result = await rpc("demo_order_respond", { p_token: body.token, p });
+  if (result.error && p.photo_path) await removeFiles([p.photo_path as string]);
+  return reply(req, result.error ? 409 : 200, result);
+}
+
 function codeOk(req: Request): boolean | null {
   const expected = Deno.env.get("DEMO_ACCESS_CODE");
   if (!expected) return null;
@@ -213,13 +254,10 @@ async function backoffice(req: Request, action: string, body: any): Promise<Resp
 
   if (action === "list") {
     const data = await rpc("demo_backoffice_list");
-    const paths: string[] = data.tickets.flatMap((t: any) => t.photos.map((p: any) => p.path));
-    const urls = new Map<string, string>();
-    if (paths.length > 0) {
-      const { data: signed } = await supabase.storage.from(BUCKET).createSignedUrls(paths, 600);
-      for (const s of signed ?? []) if (s.path && s.signedUrl) urls.set(s.path, s.signedUrl);
-    }
-    for (const t of data.tickets) t.photos = t.photos.map((p: any) => ({ caption: p.caption, url: urls.get(p.path) ?? null }));
+    // Alle Fotos in einem Aufruf signieren, dann den Tickets zuordnen
+    const signed = await signPhotos(data.tickets.flatMap((t: any) => t.photos));
+    let next = 0;
+    for (const t of data.tickets) t.photos = t.photos.map(() => signed[next++]);
     return reply(req, 200, { ...data, ai_configured: Boolean(Deno.env.get("ANTHROPIC_API_KEY")) });
   }
   if (action === "purge") {
@@ -228,7 +266,9 @@ async function backoffice(req: Request, action: string, body: any): Promise<Resp
     return reply(req, 200, { deleted: purged.deleted });
   }
   if (typeof body.ticket_id !== "string" || !/^[0-9a-f-]{36}$/i.test(body.ticket_id)) return reply(req, 400, { error: "ticket_id_missing" });
-  const result = await rpc(action === "confirm" ? "demo_backoffice_confirm" : "demo_backoffice_dispatch", { p_ticket: body.ticket_id });
+  const fn = { confirm: "demo_backoffice_confirm", dispatch: "demo_backoffice_dispatch", close: "demo_backoffice_close" }[action];
+  if (!fn) return reply(req, 400, { error: "unknown_action" });
+  const result = await rpc(fn, { p_ticket: body.ticket_id });
   return reply(req, result.error ? 409 : 200, result);
 }
 
@@ -249,9 +289,13 @@ Deno.serve(async (req: Request) => {
         const status = typeof body.token === "string" ? await rpc("demo_status", { p_token: body.token }) : null;
         return status ? reply(req, 200, status) : reply(req, 404, { error: "not_found" });
       }
+      case "order":
+      case "order_respond":
+        return await order(req, body.action, body);
       case "list":
       case "confirm":
       case "dispatch":
+      case "close":
       case "purge":
         return await backoffice(req, body.action, body);
       default:

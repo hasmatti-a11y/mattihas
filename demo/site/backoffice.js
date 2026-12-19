@@ -114,8 +114,33 @@
         el("span", { text: `Vorgeschlagener Partner: ${t.suggested_contractor ?? "Hauswartung Muster"}` }),
         el("button", { class: "btn small", type: "button", onclick: () => act("dispatch", t.id), text: "Handwerker beauftragen" }));
     }
-    if (t.work_order) actions.append(el("p", { class: "note ok", text: `Auftrag an ${t.work_order.contractor}, Kostendach CHF ${Math.round(t.work_order.cost_cap_chf)}. Demo: kein Versand.` }));
     if (actions.children.length > 0) box.append(actions);
+
+    // Auftrag an den Handwerker: Stand, Termin, Abschluss und der Link zur Auftragsseite
+    const w = t.work_order;
+    if (w) {
+      const WO = { sent: "wartet auf Antwort", scheduled: "Termin steht", done: "erledigt gemeldet", declined: "abgelehnt", cancelled: "storniert", accepted: "angenommen", draft: "Entwurf" };
+      const order = el("div", { class: "stack", style: "gap:0;padding:6px 16px;border-radius:12px;border:1px solid var(--line)" },
+        el("span", { class: "label muted", style: "padding:8px 0", text: "Auftrag an den Handwerker" }),
+        kv("Partner", w.contractor),
+        kv("Stand", WO[w.status] ?? w.status),
+        kv("Kostendach", `CHF ${Math.round(w.cost_cap_chf)}`),
+        w.scheduled_start ? kv("Termin", `${time(w.scheduled_start)} bis ${new Date(w.scheduled_end).toLocaleTimeString("de-CH", { hour: "2-digit", minute: "2-digit" })}`) : null,
+        w.completion_note ? kv("Ausgeführt", w.completion_note) : null,
+        w.invoiced_amount_chf != null ? kv("Betrag", `CHF ${Number(w.invoiced_amount_chf).toLocaleString("de-CH", Number.isInteger(Number(w.invoiced_amount_chf)) ? {} : { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`) : null);
+      box.append(order);
+      if (w.status === "sent" || w.status === "scheduled") {
+        const link = new URL(`order.html?o=${w.token}`, location.href).href;
+        box.append(el("div", { class: "note stack", style: "gap:6px" },
+          el("span", { text: "Demo: Es wird nichts versendet. In echt erhält der Handwerker diesen Link per E-Mail oder WhatsApp." }),
+          el("a", { href: link, target: "_blank", rel: "noopener", style: "font-weight:650;color:inherit;overflow-wrap:anywhere", text: "Auftragsseite des Handwerkers öffnen" })));
+      }
+      if (w.status === "declined") box.append(el("p", { class: "note warn", text: `${w.contractor} hat abgelehnt. Bitte den nächsten Partner beauftragen.` }));
+    }
+    if (t.pending_approval) box.append(el("p", { class: "note warn", text: `Freigabe nötig: ${t.pending_approval}.` }));
+    if (t.status === "done") {
+      box.append(el("div", { class: "pills" }, el("button", { class: "btn small", type: "button", onclick: () => act("close", t.id), text: t.pending_approval ? "Betrag freigeben und abschliessen" : "Meldung abschliessen" })));
+    }
     box.append(el("p", { id: "act-error", class: "note danger", role: "alert", hidden: "" }));
   }
 

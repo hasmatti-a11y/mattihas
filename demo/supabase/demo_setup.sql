@@ -210,6 +210,167 @@ begin
   end loop;
 end $$;
 
+-- ---------------------------------------------------------------------------
+-- Handwerker-Auftragsseite und Abschluss (ersetzt die früheren Fassungen von
+-- demo_status, demo_backoffice_list und demo_backoffice_dispatch weiter oben)
+-- ---------------------------------------------------------------------------
+create or replace function demo_status(p_token text) returns jsonb language sql stable set search_path = public, pg_temp as $$
+  select jsonb_build_object('number', t.number, 'title', t.title, 'status', t.status, 'is_emergency', t.is_emergency,
+                            'created_at', t.created_at, 'updated_at', t.updated_at,
+                            'contractor', w.company, 'scheduled_start', w.scheduled_start, 'scheduled_end', w.scheduled_end)
+    from tickets t
+    left join lateral (select c.company, o.scheduled_start, o.scheduled_end from work_orders o join contractors c on c.id = o.contractor_id
+                        where o.ticket_id = t.id and o.status not in ('declined', 'cancelled') order by o.created_at desc limit 1) w on true
+   where t.public_token = p_token and t.org_id = demo_org()
+$$;
+
+create or replace function demo_backoffice_list() returns jsonb language sql stable set search_path = public, pg_temp as $$
+  select jsonb_build_object(
+    'channels', (select coalesce(jsonb_object_agg(channel, n), '{}') from (select channel, count(*) n from tickets where org_id = demo_org() group by channel) c),
+    'tickets', coalesce((select jsonb_agg(x order by (x->>'is_emergency')::boolean desc, x->>'created_at' desc) from (
+      select jsonb_build_object(
+        'id', t.id, 'number', t.number, 'title', t.title, 'status', t.status, 'urgency', t.urgency, 'is_emergency', t.is_emergency,
+        'emergency_type', t.emergency_type, 'channel', t.channel, 'room', t.room, 'reporter_name', t.reporter_name,
+        'unit', u.label, 'address', p.street || ', ' || p.zip || ' ' || p.city, 'source_language', t.source_language,
+        'original_text', t.original_text, 'german_text', t.german_text, 'category', t.category,
+        'triage_confirmed', t.triage_confirmed_at is not null, 'created_at', t.created_at,
+        'triage', (select to_jsonb(g) - 'ticket_id' - 'decided_by' from ticket_triage g where g.ticket_id = t.id order by g.created_at desc limit 1),
+        'photos', (select coalesce(jsonb_agg(jsonb_build_object('path', a.storage_path, 'caption', a.caption) order by a.created_at), '[]') from ticket_attachments a where a.ticket_id = t.id),
+        'work_order', (select jsonb_build_object('contractor', c.company, 'status', w.status, 'cost_cap_chf', w.cost_cap_chf, 'token', w.access_token,
+                                                 'scheduled_start', w.scheduled_start, 'scheduled_end', w.scheduled_end,
+                                                 'completion_note', w.completion_note, 'invoiced_amount_chf', w.invoiced_amount_chf)
+                         from work_orders w join contractors c on c.id = w.contractor_id where w.ticket_id = t.id order by w.created_at desc limit 1),
+        'pending_approval', (select a.reason from approvals a where a.ticket_id = t.id and a.status = 'pending' order by a.created_at desc limit 1),
+        'suggested_contractor', (select c.company from ticket_triage g join property_contractors pc on pc.property_id = t.property_id and pc.trade in (g.trade, 'allgemein') join contractors c on c.id = pc.contractor_id
+                                  where g.ticket_id = t.id and not exists (select 1 from work_orders d where d.ticket_id = t.id and d.contractor_id = c.id and d.status = 'declined')
+                                  order by g.created_at desc, (pc.trade = g.trade) desc, pc.priority limit 1)
+      ) x
+      from tickets t join properties p on p.id = t.property_id left join units u on u.id = t.unit_id
+      where t.org_id = demo_org() order by t.created_at desc limit 50) s), '[]'))
+$$;
+
+-- Eine Person beauftragt den vorgeschlagenen Handwerker (Demo: kein Versand; der Auftrag ist über seinen Link erreichbar)
+create or replace function demo_backoffice_dispatch(p_ticket uuid) returns jsonb language plpgsql set search_path = public, pg_temp as $$
+declare t tickets; g ticket_triage; cid uuid; cname text; cap numeric; tok text;
+begin
+  perform set_config('app.actor_type', 'staff', true);
+  select * into t from tickets where id = p_ticket and org_id = demo_org() for update;
+  if not found then return jsonb_build_object('error', 'not_found'); end if;
+  if t.status <> 'triaged' then return jsonb_build_object('error', 'wrong_status', 'status', t.status); end if;
+  select * into g from ticket_triage where ticket_id = t.id order by created_at desc limit 1;
+  -- Wer diesen Auftrag schon abgelehnt hat, wird nicht nochmals angefragt
+  select c.id, c.company into cid, cname from property_contractors pc join contractors c on c.id = pc.contractor_id
+   where pc.property_id = t.property_id and pc.trade in (g.trade, 'allgemein')
+     and not exists (select 1 from work_orders d where d.ticket_id = t.id and d.contractor_id = c.id and d.status = 'declined')
+   order by (pc.trade = g.trade) desc, pc.priority limit 1;
+  if cid is null then return jsonb_build_object('error', 'no_contractor'); end if;
+  cap := coalesce(t.cost_estimate_max, 500);
+  insert into work_orders (ticket_id, contractor_id, status, instructions, cost_cap_chf, sent_via, sent_at, created_by_type, created_by_label)
+  values (t.id, cid, 'sent', coalesce(t.german_text, t.original_text), cap, 'email', now(), 'staff', 'Demo Bewirtschaftung')
+  returning access_token into tok;
+  insert into ticket_messages (ticket_id, direction, party, contractor_id, channel, language, body_original, body_german, status, template_key, author_type, author_label, sent_at)
+  values (t.id, 'out', 'contractor', cid, 'email', 'de', coalesce(t.german_text, t.original_text), coalesce(t.german_text, t.original_text), 'queued', 'work_order', 'staff', 'Demo Bewirtschaftung', now());
+  update tickets set status = 'dispatched' where id = t.id;
+  insert into ticket_events (ticket_id, org_id, actor_type, actor_label, event_type, from_status, to_status, reason)
+  values (t.id, t.org_id, 'staff', 'Demo Bewirtschaftung', 'work_order_sent', 'triaged', 'dispatched', 'Auftrag an ' || cname || ' (Demo, kein Versand)');
+  return jsonb_build_object('status', 'dispatched', 'contractor', cname, 'cost_cap_chf', cap, 'token', tok);
+end $$;
+
+-- Eine Person schliesst eine erledigte Meldung ab
+create or replace function demo_backoffice_close(p_ticket uuid) returns jsonb language plpgsql set search_path = public, pg_temp as $$
+declare t tickets;
+begin
+  perform set_config('app.actor_type', 'staff', true);
+  select * into t from tickets where id = p_ticket and org_id = demo_org() for update;
+  if not found then return jsonb_build_object('error', 'not_found'); end if;
+  if t.status <> 'done' then return jsonb_build_object('error', 'wrong_status', 'status', t.status); end if;
+  update approvals set status = 'approved', decided_by = 'd0000000-0000-4000-8000-000000000002', decided_at = now() where ticket_id = t.id and status = 'pending';
+  update tickets set status = 'closed' where id = t.id;
+  insert into ticket_events (ticket_id, org_id, actor_type, actor_label, event_type, from_status, to_status, reason)
+  values (t.id, t.org_id, 'staff', 'Demo Bewirtschaftung', 'ticket_closed', 'done', 'closed', 'Im Demo-Backoffice abgeschlossen');
+  return jsonb_build_object('status', 'closed');
+end $$;
+
+-- Auftragsseite des Handwerkers: lesen über den Zugriffstoken des Auftrags
+create or replace function demo_order_get(p_token text) returns jsonb language sql stable set search_path = public, pg_temp as $$
+  select jsonb_build_object(
+    'ticket_id', t.id, 'number', t.number, 'title', t.title, 'text', coalesce(t.german_text, t.original_text), 'is_emergency', t.is_emergency,
+    'address', p.street || ', ' || p.zip || ' ' || p.city, 'unit', u.label, 'room', t.room, 'category', t.category,
+    'contractor', c.company, 'status', w.status, 'cost_cap_chf', w.cost_cap_chf,
+    'scheduled_start', w.scheduled_start, 'scheduled_end', w.scheduled_end,
+    'completion_note', w.completion_note, 'invoiced_amount_chf', w.invoiced_amount_chf,
+    'photos', (select coalesce(jsonb_agg(jsonb_build_object('path', a.storage_path, 'caption', a.caption) order by a.created_at), '[]') from ticket_attachments a where a.ticket_id = t.id))
+    from work_orders w join tickets t on t.id = w.ticket_id join properties p on p.id = t.property_id
+    join contractors c on c.id = w.contractor_id left join units u on u.id = t.unit_id
+   where w.access_token = p_token and t.org_id = demo_org()
+$$;
+
+-- Antwort des Handwerkers. p: action (accept | decline | done), starts_at, ends_at, note, amount_chf, photo_path
+create or replace function demo_order_respond(p_token text, p jsonb) returns jsonb language plpgsql set search_path = public, pg_temp as $$
+declare w work_orders; t tickets; cname text; act text := p->>'action'; s timestamptz; e timestamptz; amount numeric;
+begin
+  perform set_config('app.actor_type', 'contractor', true);
+  select o.* into w from work_orders o join tickets k on k.id = o.ticket_id where o.access_token = p_token and k.org_id = demo_org() for update of o;
+  if not found then return jsonb_build_object('error', 'not_found'); end if;
+  select * into t from tickets where id = w.ticket_id for update;
+  select company into cname from contractors where id = w.contractor_id;
+
+  if act = 'accept' then
+    if w.status <> 'sent' or t.status <> 'dispatched' then return jsonb_build_object('error', 'wrong_status', 'status', w.status); end if;
+    s := (p->>'starts_at')::timestamptz; e := (p->>'ends_at')::timestamptz;
+    if s is null or e is null or e <= s or s < now() - interval '1 hour' or s > now() + interval '30 days' or e - s > interval '12 hours' then
+      return jsonb_build_object('error', 'slot_invalid');
+    end if;
+    update work_orders set status = 'scheduled', responded_at = now(), scheduled_start = s, scheduled_end = e where id = w.id;
+    insert into appointment_slots (ticket_id, starts_at, ends_at, proposed_by, work_order_id) values (t.id, s, e, 'contractor', w.id);
+    update tickets set status = 'scheduled' where id = t.id;
+    insert into ticket_events (ticket_id, org_id, actor_type, actor_label, event_type, from_status, to_status, reason)
+    values (t.id, t.org_id, 'contractor', cname, 'work_order_scheduled', 'dispatched', 'scheduled', 'Auftrag angenommen, Termin gewählt');
+    return jsonb_build_object('status', 'scheduled');
+
+  elsif act = 'decline' then
+    if w.status <> 'sent' or t.status <> 'dispatched' then return jsonb_build_object('error', 'wrong_status', 'status', w.status); end if;
+    update work_orders set status = 'declined', responded_at = now() where id = w.id;
+    update tickets set status = 'triaged' where id = t.id;
+    insert into ticket_events (ticket_id, org_id, actor_type, actor_label, event_type, from_status, to_status, reason)
+    values (t.id, t.org_id, 'contractor', cname, 'work_order_declined', 'dispatched', 'triaged', 'Auftrag abgelehnt');
+    return jsonb_build_object('status', 'declined');
+
+  elsif act = 'done' then
+    if w.status <> 'scheduled' or t.status <> 'scheduled' then return jsonb_build_object('error', 'wrong_status', 'status', w.status); end if;
+    amount := nullif(p->>'amount_chf', '')::numeric;
+    if amount is not null and (amount < 0 or amount > 100000) then return jsonb_build_object('error', 'amount_invalid'); end if;
+    update work_orders set status = 'done', completed_at = now(), completion_note = nullif(left(p->>'note', 1000), ''), invoiced_amount_chf = amount where id = w.id;
+    if p->>'photo_path' is not null then
+      insert into ticket_attachments (ticket_id, kind, storage_path, caption, uploaded_by) values (t.id, 'photo', p->>'photo_path', 'Nachher', 'contractor');
+    end if;
+    update tickets set status = 'done' where id = t.id;
+    insert into ticket_events (ticket_id, org_id, actor_type, actor_label, event_type, from_status, to_status, reason)
+    values (t.id, t.org_id, 'contractor', cname, 'work_order_done', 'scheduled', 'done', 'Arbeit als erledigt gemeldet');
+    if amount is not null and amount > w.cost_cap_chf then
+      insert into approvals (ticket_id, work_order_id, kind, reason, amount_chf, requested_by, requested_label)
+      values (t.id, w.id, 'cost_over_cap', 'Betrag CHF ' || round(amount) || ' liegt über dem Kostendach CHF ' || round(w.cost_cap_chf), amount, 'contractor', cname);
+      return jsonb_build_object('status', 'done', 'over_cap', true);
+    end if;
+    return jsonb_build_object('status', 'done', 'over_cap', false);
+  end if;
+  return jsonb_build_object('error', 'unknown_action');
+exception when invalid_datetime_format or datetime_field_overflow or invalid_text_representation then
+  return jsonb_build_object('error', 'input_invalid');
+end $$;
+
+do $$
+declare f text;
+begin
+  foreach f in array array['demo_backoffice_close(uuid)', 'demo_order_get(text)', 'demo_order_respond(text, jsonb)'] loop
+    execute format('revoke all on function %s from public', f);
+    if exists (select 1 from pg_roles where rolname = 'anon') then
+      execute format('revoke all on function %s from anon, authenticated', f);
+      execute format('grant execute on function %s to service_role', f);
+    end if;
+  end loop;
+end $$;
+
 -- Privater Speicher für die Fotos der Demo
 do $$ begin
   if exists (select 1 from information_schema.tables where table_schema = 'storage' and table_name = 'buckets') then

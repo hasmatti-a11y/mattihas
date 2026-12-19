@@ -23,10 +23,11 @@ Ohne `ANTHROPIC_API_KEY` kommen Meldungen an, aber ohne Übersetzung und Einstuf
 
 ### 2. Dateien auf Infomaniak laden
 
-Den Inhalt von `site/` in einen Ordner der Website laden, zum Beispiel `/demo/`. Danach:
+Den Inhalt von `site/` (neun Dateien: `index.html`, `backoffice.html`, `order.html`, `style.css`, `config.js`, `i18n.js`, `app.js`, `backoffice.js`, `order.js`) in einen Ordner der Website laden, zum Beispiel `/demo/`. Danach:
 
 - Mieter-Seite: `https://www.velox-kai.ch/demo/`
 - Backoffice: `https://www.velox-kai.ch/demo/backoffice.html`
+- Auftragsseite des Handwerkers: `https://www.velox-kai.ch/demo/order.html?o=<Token>`. Den Link zeigt das Backoffice nach «Handwerker beauftragen» an.
 - Als QR-Code-Eingang zählen: `https://www.velox-kai.ch/demo/?c=qr`
 - Sprache vorwählen: `?lang=pt` (de, en, fr, it, pt, es, sq, tr, sr, hr, uk, ar)
 
@@ -45,6 +46,7 @@ Die Funktion nimmt Aufrufe von `https://www.velox-kai.ch` und `https://velox-kai
 
 - **Offen und begrenzt:** höchstens 30 Meldungen pro Stunde, Text bis 2000 Zeichen, drei Fotos.
 - **Löschung:** Meldungen und Fotos werden nach 7 Tagen entfernt, jeweils beim Eingang der nächsten Meldung. Im Backoffice löscht «Demo-Daten löschen» alles sofort.
+- **Ablauf bis zum Abschluss:** Meldung → Einstufung bestätigen → Handwerker beauftragen → Handwerker nimmt an und wählt einen Termin → meldet die Arbeit als erledigt (Rapport, Betrag, Foto) → Verwaltung schliesst ab. Lehnt der Handwerker ab, schlägt das Backoffice den nächsten Partner vor. Liegt der Betrag über dem Kostendach, verlangt das Backoffice eine Freigabe.
 - **Kein Versand:** Es gehen keine SMS, E-Mails oder WhatsApp-Nachrichten hinaus, und im Notfall wird niemand alarmiert.
 - **Spracheingabe:** nutzt die Spracherkennung des Browsers. Sie läuft in Chrome, Edge und Safari, nicht in Firefox, kennt kein Schweizerdeutsch und schickt den Ton an den Browser-Hersteller.
 - **Oberfläche:** in sechs Sprachen übersetzt (de, en, fr, it, pt, es). Bei den übrigen wählbaren Sprachen bleibt sie englisch; die Meldung selbst kann in jeder Sprache erfasst werden.
@@ -58,4 +60,7 @@ Die Funktion nimmt Aufrufe von `https://www.velox-kai.ch` und `https://velox-kai
 - Mieter-Seite im Browser gegen die echte Funktion: Formular, Foto, Senden, Bestätigung, Statusseite.
 - Backoffice im Browser mit nachgestellten Antworten: Liste, Detail, bestätigen, beauftragen, Fehlermeldung.
 
-Noch nicht geprüft, weil der Schlüssel fehlt: die Übersetzung und Einstufung durch Claude, die Notfall-Erkennung und das Backoffice gegen die echte Funktion.
+- Mit Claude-Schlüssel: Übersetzung, Einstufung und Notfall-Erkennung an echten Meldungen in mehreren Sprachen.
+- Handwerker-Seite im Browser gegen die echte Funktion: Auftrag ansehen, Termin wählen, Abschluss mit Betrag und Foto melden; die Statusseite des Mieters zeigt Termin und Abschluss.
+
+Noch nicht geprüft: das Backoffice gegen die echte Funktion (der Zugangscode ist nur dem Betreiber bekannt), echte Geräte, die Spracheingabe.

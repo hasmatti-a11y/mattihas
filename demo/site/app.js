@@ -345,7 +345,14 @@
       dot.className = "dot";
       dot.setAttribute("aria-hidden", "true");
       const text = document.createElement("span");
-      text.textContent = i === 2 && status.contractor && reached >= 2 ? `${label}: ${status.contractor}` : label;
+      let detail = "";
+      if (i === 2 && status.contractor && reached >= 2) detail = status.contractor;
+      if (i === 3 && status.scheduled_start && reached >= 3) {
+        const start = new Date(status.scheduled_start), end = new Date(status.scheduled_end);
+        const hm = (d) => d.toLocaleTimeString(state.lang, { hour: "2-digit", minute: "2-digit" });
+        detail = `${start.toLocaleDateString(state.lang, { weekday: "short", day: "numeric", month: "short" })}, ${hm(start)}–${hm(end)}`;
+      }
+      text.textContent = detail ? `${label}: ${detail}` : label;
       row.append(dot, text);
       box.append(row);
     });
