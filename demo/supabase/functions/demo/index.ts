@@ -55,7 +55,7 @@ const TRIAGE_SCHEMA = {
     cost_estimate_min: { type: "number", description: "Untere Kostenschätzung in CHF; 0, wenn nicht abschätzbar" },
     cost_estimate_max: { type: "number", description: "Obere Kostenschätzung in CHF; 0, wenn nicht abschätzbar" },
     self_help_tip_german: { type: "string", description: "Ein sicherer Tipp bis zum Termin, auf Deutsch. Leer, wenn es keinen sicheren Tipp gibt." },
-    tenant_confirmation: { type: "string", description: "Ein bis zwei Sätze in der Sprache des Mieters: Die Meldung ist eingegangen und wird geprüft." },
+    tenant_confirmation: { type: "string", description: "Ein bis zwei Sätze in der Sprache des Mieters: Die Meldung ist eingegangen und wird geprüft. Kein Rückruf, kein Termin, keine Frist." },
     tenant_self_help_tip: { type: "string", description: "Derselbe Tipp in der Sprache des Mieters. Leer, wenn es keinen gibt." },
     tenant_safety_steps: { type: "array", items: { type: "string" }, description: "Nur bei Notfall: zwei bis drei Sofortmassnahmen in der Sprache des Mieters. Sonst leer." },
     reasoning: { type: "string", description: "Begründung der Einstufung auf Deutsch, zwei bis drei Sätze, für die Bewirtschaftung" },
@@ -80,7 +80,8 @@ Für den Mieter:
 - tenant_confirmation und tenant_self_help_tip schreibst du in der Sprache des Mieters, einfach und freundlich, in der Höflichkeitsform.
 - Ein Selbsthilfe-Tipp muss gefahrlos sein: Hahn oder Eckventil schliessen, Sicherung prüfen, Fenster öffnen. Nie zu Arbeiten an Strom, Gas oder Heizungsanlage raten.
 - Bei Gasgeruch immer: Fenster öffnen, keine Schalter und kein Feuer, Wohnung verlassen, von draussen die Feuerwehr 118 anrufen.
-- Du versprichst keinen Termin und keine Frist.
+- Schreibt der Mieter Schweizerdeutsch oder einen anderen deutschen Dialekt, antwortest du ihm auf Hochdeutsch in Schweizer Rechtschreibung (ss statt ß), nie im Dialekt.
+- Du versprichst keinen Termin, keine Frist und keinen Rückruf. Schreibe nicht, dass sich jemand melden oder Kontakt aufnehmen wird. Sage nur, dass die Meldung eingegangen ist und geprüft wird.
 
 Ist der Text keine Schadensmeldung (Test, Werbung, anderes Anliegen, Unsinn), setze is_damage_report auf false und fülle die übrigen Felder knapp aus.`;
 
